@@ -8,6 +8,7 @@ import re
 import tempfile
 from pathlib import Path
 
+from . import github
 from .catalog import validate
 from .common import MAX_BUNDLE, SCHEMA, Problem, atomic, digest, pack, require, run
 
@@ -98,6 +99,7 @@ class Vault:
         else:
             require(re.fullmatch(SLUG, self.remote) and ".." not in self.remote, "使用 GitHub 所有者/仓库名")
             self.remote = "https://github.com/" + self.remote + ".git"
+            self.env = github.environment(root, cfg.get("github_source", "cli"), self.env)
         if not self.cache.is_dir():
             run(["git", "init", "--bare", "--quiet", self.cache], env=self.env)
 
@@ -105,9 +107,11 @@ class Vault:
         if self.cfg.get("offline"):
             return
         env = dict(self.env, GH_HOST="github.com", GH_PROMPT_DISABLED="1")
+        if self.cfg.get("github_id"):
+            github.account(env, self.cfg["github_id"])
         meta = json.loads(run(["gh", "api", "--hostname", "github.com", "repos/" + self.cfg["remote"]],
                               env=env, reason="无法访问仓库，请检查 GitHub CLI 账号和仓库权限"))
-        require(meta["private"] and meta["full_name"].lower() == self.cfg["remote"].lower()
+        require(meta["private"] is True and not meta.get("disabled") and meta["full_name"].lower() == self.cfg["remote"].lower()
                 and not meta["fork"] and not meta["archived"], "只接受可用的 GitHub 私有非派生仓库")
         if self.cfg.get("repo_id"):
             require(self.cfg["repo_id"] == meta["id"], "仓库身份变化，已暂停")

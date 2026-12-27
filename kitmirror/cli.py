@@ -3,7 +3,11 @@ import argparse
 import json
 import os
 import sys
+
 from pathlib import Path
+
+from . import github
+from .scope import includes, validate_scope, selected_names
 
 from . import VERSION
 from .catalog import paths
@@ -16,12 +20,25 @@ def parser():
     p = argparse.ArgumentParser(prog="kitmirror")
     p.add_argument("--version", action="version", version="KitMirror " + VERSION)
     cmds = p.add_subparsers(dest="command", required=True)
-    for action in ("identity", "status", "catalog", "plan", "pull", "preview", "inventory", "inventory-preview", "packages"):
+    for action in ("identity", "status", "catalog", "plan", "download-preview", "preview", "inventory", "inventory-preview", "packages"):
         cmds.add_parser(action)
     connect = cmds.add_parser("init")
     connect.add_argument("repo", help="GitHub owner/private-repository")
     connect.add_argument("--owner", help="public pairing card from the first Mac")
-    cmds.add_parser("inspect").add_argument("groups", nargs="*")
+    repos = cmds.add_parser("repositories", help="列出当前 GitHub 账号可用的私有仓库")
+    create = cmds.add_parser("create-private", help="在指定 GitHub 账号下创建空私库，不上传配置")
+    for command in (connect, repos, create):
+        command.add_argument("--source", choices=("cli", "app"), default="cli")
+    connect.add_argument("--account", type=int)
+    create.add_argument("--account", type=int, required=True)
+    create.add_argument("--confirm-name", required=True)
+    cmds.add_parser("pull").add_argument("--confirm", metavar="PREVIEW_ID")
+    inspect = cmds.add_parser("inspect")
+    inspect.add_argument("--remote", action="store_true", help="仅预览上次比较缓存的云端路径")
+    inspect.add_argument("groups", nargs="*")
+    scope = cmds.add_parser("scope", help="分别保存本机上传和下载范围。省略的方向保持原选择")
+    scope.add_argument("--upload", nargs="*")
+    scope.add_argument("--download", nargs="*")
     cmds.add_parser("select").add_argument("groups", nargs="*")
     cmds.add_parser("interval").add_argument("minutes", type=int)
     cmds.add_parser("events").add_argument("mode", choices=["on", "off"])
@@ -45,9 +62,25 @@ def dispatch(e, a):
     if c in ("status", "catalog"):
         return e.status() if c == "status" else e.status()["catalog"]
     if c == "init":
-        return e.init(a.repo, a.owner)
+        return e.init(a.repo, a.owner, source=a.source, uid=a.account)
+    if c == "repositories":
+        return github.repositories(e.root, a.source)
+    if c == "create-private":
+        require(not e.cfg, "当前设备已连接，不创建新仓库")
+        return github.create(e.root, a.source, a.account, a.confirm_name)
     if c == "inspect":
-        return {"paths": paths(e.home, a.groups)}
+        groups = validate_scope(a.groups)
+        if a.remote:
+            cached = e.cfg or {}
+            rows = [p for p in cached.get("remote_files", []) if includes(set(groups), p)]
+            packages_ = selected_names(set(cached.get("remote_software", [])), groups)
+        else:
+            rows = paths(e.home, [g for g in groups if not g.startswith("package:")])
+            packages_ = {g for g in groups if g.startswith("package:")}
+        return {"paths": sorted(rows + list(packages_))}
+    if c == "scope":
+        require(a.upload is not None or a.download is not None, "请指定上传或下载范围")
+        return e.configure(upload=a.upload, download=a.download)
     if c in ("inventory", "inventory-preview"):
         return inventory(e.home, preview=c == "inventory-preview")
     if c == "packages":
@@ -65,8 +98,9 @@ def dispatch(e, a):
         return e.member(add=a.card)
     if c == "revoke":
         return e.member(remove=a.device)
-    if c in ("plan", "pull"):
-        return e.pull(dry=c == "plan")
+    if c in ("plan", "pull", "download-preview"):
+        return e.pull(dry=c == "plan", preview=c == "download-preview",
+                      confirmation=getattr(a, "confirm", None))
     if c == "resolve":
         return e.resolve(a.id, a.choice)
     if c == "restore":

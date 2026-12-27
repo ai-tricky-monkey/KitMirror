@@ -145,6 +145,11 @@ def walk_failed(exc):
 def paths(home, selected):
     names = []
     for key in sorted(selected):
+        if key.startswith("file:"):
+            require(key[5:] in (path for k, paths_ in FIXED.items() if k != "tools" for path in paths_),
+                    "文件不在允许列表中")
+            names.append(key[5:])
+            continue
         require(valid_selection(key), "无效同步范围")
         if key in FIXED:
             names.extend(FIXED[key])
@@ -171,7 +176,7 @@ def paths(home, selected):
                     path = Path(folder) / file
                     if allowed_text(str(path.relative_to(p))):
                         names.append(str(path.relative_to(home)))
-    return sorted(n for n in names if os.path.lexists(home_path(home, n)))
+    return sorted(n for n in set(names) if os.path.lexists(home_path(home, n)))
 
 
 def scan(home, selected):

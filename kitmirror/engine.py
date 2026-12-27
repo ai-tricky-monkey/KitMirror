@@ -1,11 +1,13 @@
 """Per-path three-way sync, explicit publication and local recovery."""
-import os
 import time
 import uuid
-from pathlib import Path
 
-from .catalog import catalog, group, install, read_item, scan, valid_selection
-from .common import SCHEMA, Problem, atomic, digest, pack, read_json, require
+from . import github
+from .catalog import FIXED, catalog, group, install, paths, read_item, scan
+from .scope import (details, includes, manifest, merged_manifest, names, selected_names,
+                    software_selected, validate_scope)
+from .tools import INVENTORY, inventory
+from .common import SCHEMA, atomic, digest, pack, read_json, require
 from .vault import Keys, Vault, parse_card, public_card
 
 
@@ -27,26 +29,42 @@ class Engine:
     def __init__(self, home, root):
         self.home, self.root = home, root
         self.file = root / "state.json"
+        self.local_scope = root / "scope.json"
         self.cfg = read_json(self.file)
         if self.cfg:
             require(self.cfg["schema"] == SCHEMA, "请升级客户端，无法识别本机状态")
+            self.cfg.update(details(self.cfg))
+            if any("can_upload" not in r for r in self.cfg["pending"]):
+                self.cfg["pending"] = []
+        self.scope = self.cfg if self.cfg else details(read_json(self.local_scope, {}))
 
     def identity(self):
         keys = Keys(self.root)
         return {"id": keys.id, "card": public_card(keys.key)}
 
-    def init(self, remote, owner=None, offline=False):
+    def init(self, remote, owner=None, offline=False, source="cli", uid=None):
         require(not self.cfg, "当前设备已连接，请勿重复初始化")
+        user = {} if offline else github.account(github.environment(self.root, source), uid)
         keys = Keys(self.root)
         owner_key = parse_card(owner) if owner else keys.key
-        self.cfg = dict(schema=SCHEMA, remote=remote, offline=offline, owner=owner_key, id=keys.id,
-                        selected=[], base={}, skipped={}, known=[], events=[], pending=[],
+        cfg = dict(schema=SCHEMA, remote=remote, offline=offline, owner=owner_key, id=keys.id,
+                        github_source=source, github_id=user.get("id"), github_login=user.get("login", ""),
+                        **details(self.scope), base={}, skipped={}, known=[], events=[], pending=[],
                         interval=0, share_events=False, approved=[], members=[], last="")
-        vault = Vault(self.home, self.root, self.cfg, keys)
+        vault = Vault(self.home, self.root, cfg, keys)
         vault.privacy()
         if not owner:
             require(not vault.git("ls-remote", "--heads", vault.remote),
                     "仓库已初始化，请使用主设备的配对码接入")
+        elif not offline:
+            # Enrolling against an existing vault is read-only and must prove
+            # privacy, membership, owner signature and decryptability first.
+            _, doc = vault.fetch()
+            cfg["members"] = sorted(doc["members"])
+            cfg["known"] = sorted(set(group(k) for k in doc["files"]))
+            cfg["remote_files"] = sorted(doc["files"])
+            cfg["remote_software"] = sorted(manifest(doc["files"].get(INVENTORY), self.home))
+        self.cfg = self.scope = cfg
         self.save()
         return self.status()
 
@@ -56,19 +74,33 @@ class Engine:
     def status(self):
         choices = catalog(self.home)
         cfg = self.cfg or {}
-        for key in cfg.get("known", []) + cfg.get("selected", []):
+        for key in cfg.get("known", []) + self.scope["selected"]:
+            if key.startswith(("file:", "package:")):
+                continue
             choices.setdefault(key, dict(id=key, title=key.split(":")[-1], count=0))
         return {"configured": bool(cfg), "catalog": list(choices.values()), "remote": cfg.get("remote", ""),
                 "owner": bool(cfg) and digest(cfg["owner"])[:16] == cfg["id"],
-                **{k: cfg.get(k, d) for k, d in dict(selected=[], events=[], pending=[], id="",
+                "github_login": cfg.get("github_login", ""),
+                **details(self.scope), "known": cfg.get("known", []),
+                "remote_files": cfg.get("remote_files", []), "remote_software": cfg.get("remote_software", []),
+                "local_files": paths(self.home, [k for k in FIXED if k != "tools"]),
+                "options": {k: list(v) for k, v in FIXED.items() if k != "tools"},
+                **{k: cfg.get(k, d) for k, d in dict(events=[], pending=[], id="",
                     members=[], interval=0, last="", share_events=False, approved=[]).items()}}
 
-    def configure(self, groups=None, interval=None, events=None):
+    def configure(self, groups=None, interval=None, events=None, upload=None, download=None):
         if groups is not None:
-            require(all(valid_selection(g) for g in groups), "选择包含不支持的项目")
-            self.cfg["selected"] = sorted(set(groups))
-            self.cfg["pending"] = [r for r in self.cfg["pending"] if group(r["path"]) in groups]
-            self.cfg["approved"] = sorted(set(self.cfg["approved"]).intersection(groups))
+            upload = download = groups
+        if upload is not None or download is not None:
+            new = details(dict(upload=validate_scope(upload if upload is not None else self.scope["upload"]),
+                               download=validate_scope(download if download is not None else self.scope["download"])))
+            self.scope.update(new)
+            if not self.cfg:
+                atomic(self.local_scope, pack(new))
+                return self.status()
+            self.cfg["pending"] = []
+            self.cfg["approved"] = sorted(set(self.cfg["approved"]).intersection(new["upload"]))
+        require(self.cfg, "请先连接私有配置仓库")
         if interval is not None:
             require(interval in (0, 5, 15, 30, 60, 240), "定时间隔无效")
             self.cfg["interval"] = interval
@@ -84,6 +116,8 @@ class Engine:
         self.head, self.doc = self.vault.fetch()
         self.cfg["known"] = sorted(set(group(k) for k in self.doc["files"]))
         self.cfg["members"] = sorted(self.doc["members"])
+        self.cfg["remote_files"] = sorted(self.doc["files"])
+        self.cfg["remote_software"] = sorted(manifest(self.doc["files"].get(INVENTORY), self.home))
         self.save()
 
     def member(self, add=None, remove=None):
@@ -115,14 +149,17 @@ class Engine:
                 entry["event_failed"] = True
                 self.save()
 
-    def compare(self):
-        active = self.cfg["selected"]
+    def compare(self, include_upload=True, include_download=True):
+        up, down = set(self.cfg["upload"]), set(self.cfg["download"])
+        scanning = (up if include_upload else set()) | (down if include_download else set())
+        active = {g for g in scanning if g != "tools" and not g.startswith("package:")}
         self.local = scan(self.home, active)
         self.remote = self.doc["files"]
         self.base = self.cfg["base"]
-        names = sorted(k for k in set(self.local) | set(self.remote) | set(self.base) if group(k) in active)
+        paths_ = sorted(k for k in set(self.local) | set(self.remote) | set(self.base)
+                        if k != INVENTORY and includes(active, k))
         self.rows = []
-        for name in names:
+        for name in paths_:
             a, b = fingerprint(self.local.get(name)), fingerprint(self.remote.get(name))
             ancestor = self.base.get(name)
             decision = classify(ancestor, a, b)
@@ -133,11 +170,46 @@ class Engine:
                     self.base[name] = a
                 self.cfg["skipped"].pop(name, None)
                 continue
-            key = digest([name, ancestor, a, b, self.head])[:24]
+            can_upload, can_download = includes(up, name), includes(down, name)
+            if decision in ("download", "removed_cloud") and not can_download:
+                if a is None:
+                    continue
+                decision = "conflict"
+            if decision in ("upload", "removed_local") and not can_upload:
+                if b is None:
+                    continue
+                decision = "conflict"
+            key = digest([name, ancestor, a, b, self.head, can_upload, can_download])[:24]
             if self.cfg["skipped"].get(name) == digest([a, b]):
                 decision = "skipped"
-            self.rows.append(dict(path=name, state=decision, id=key))
-        self.cfg["pending"] = self.rows
+            self.rows.append(dict(path=name, state=decision, id=key,
+                                  can_upload=can_upload, can_download=can_download))
+        self.software_changes(up if include_upload else set(), down if include_download else set())
+        # Retain outstanding decisions for the direction outside this operation.
+        retained = [r for r in self.cfg["pending"] if
+                    (not include_upload and r.get("can_upload") and not r.get("can_download")) or
+                    (not include_download and r.get("can_download") and not r.get("can_upload"))]
+        self.cfg["pending"] = self.rows + retained
+
+    def software_changes(self, up, down):
+        # Package names are additive. Unchecking a name must never erase another
+        # device's manifest, uninstall software or infer a local deletion.
+        self.software_in, self.software_out = set(), set()
+        if not (software_selected(up) or software_selected(down)):
+            return
+        item = read_item(self.home, INVENTORY) if software_selected(down) or "tools" in up else None
+        if item is not None:
+            self.local[INVENTORY] = item
+        local = manifest(item, self.home)
+        remote = set(self.cfg["remote_software"])
+        if software_selected(up):
+            source = local if "tools" in up else names(inventory(self.home, preview=True))
+            self.software_out = selected_names(source, up) - remote
+        self.software_in = selected_names(remote, down) - local
+        for state, missing in [("upload", self.software_out), ("download", self.software_in)]:
+            for key in sorted(missing):
+                self.rows.append(dict(path=key, state=state, id=digest([key, state, self.head])[:24],
+                                      can_upload=state == "upload", can_download=state == "download"))
 
     def write(self, changes):
         if not changes:
@@ -177,15 +249,28 @@ class Engine:
         self.save()
         return {"restored": len(changes)}
 
-    def pull(self, dry=False):
+    def pull(self, dry=False, preview=False, confirmation=None):
         self.fetch()
-        self.compare()
-        apply = {r["path"]: self.remote[r["path"]] for r in self.rows if r["state"] == "download"}
+        self.compare(include_upload=dry)
+        incoming = [r for r in self.rows if r["state"] == "download"]
+        review = digest([self.cfg["remote"], self.head, self.cfg["download"], incoming,
+                         fingerprint(self.local.get(INVENTORY))])[:24]
+        if preview:
+            self.save()
+            return dict(review=review, remote=self.cfg["remote"], rows=incoming,
+                        groups=self.cfg["download"], devices=self.cfg["members"],
+                        conflicts=sum(r["state"] in ("conflict", "removed_cloud") for r in self.rows))
+        if confirmation is not None:
+            require(confirmation == review, "下载范围或内容已变化，请重新预览")
+        apply = {r["path"]: self.remote[r["path"]] for r in incoming
+                 if not r["path"].startswith("package:")}
+        if self.software_in:
+            apply[INVENTORY] = merged_manifest(manifest(self.local.get(INVENTORY), self.home) | self.software_in)
         if not dry:
             self.write(apply)
             if apply:
-                self.compare()
-            self.event("pull", len(apply))
+                self.compare(include_upload=False)
+            self.event("pull", len(incoming))
         else:
             self.save()
         return self.status()
@@ -196,6 +281,11 @@ class Engine:
         row = next((r for r in self.rows if r["id"] == row_id), None)
         require(row, "冲突内容已变化，请刷新后重新选择")
         p = row["path"]
+        require(not p.startswith("package:"), "请直接在同步范围中调整软件选择")
+        if choice in ("cloud", "delete"):
+            require(row["can_download"], "该项未开启下载，不修改本机文件")
+        if choice == "local":
+            require(row["can_upload"], "该项未开启上传，可选择跳过此版本")
         if choice == "cloud":
             require(p in self.remote, "云端已删除，请明确选择确认单项删除")
             self.write({p: self.remote[p]})
@@ -208,7 +298,10 @@ class Engine:
         elif choice == "skip":
             self.cfg["skipped"][p] = digest([fingerprint(self.local.get(p)), fingerprint(self.remote.get(p))])
         elif choice == "exclude":
-            self.configure([k for k in self.cfg["selected"] if k != group(p)])
+            def exclude(scope):
+                return [k for k in scope if k != group(p) and
+                        not (k.startswith("file:") and group(k[5:]) == group(p))]
+            self.configure(upload=exclude(self.cfg["upload"]), download=exclude(self.cfg["download"]))
         else:
             raise Problem("选项无效")
         self.compare()
@@ -217,30 +310,37 @@ class Engine:
 
     def publish(self, confirmation=None):
         self.fetch()
-        self.compare()
+        self.compare(include_download=False)
         self.save()
-        require(self.cfg["selected"], "请先选定范围")
-        conflicts = [r for r in self.rows if r["state"] in ("conflict", "removed_cloud", "download")]
+        require(self.cfg["upload"], "请先选定上传范围")
+        conflicts = [r for r in self.rows if r["can_upload"] and r["state"] in ("conflict", "removed_cloud", "download")]
         require(not conflicts, "远端有更新，请先拉取并处理待办，未推送")
         outgoing = [r for r in self.rows if r["state"] in ("upload", "removed_local")]
         require(outgoing, "没有可推送的变更")
-        review = digest([self.cfg["remote"], self.head, self.cfg["selected"], outgoing,
+        review = digest([self.cfg["remote"], self.head, self.cfg["upload"], outgoing,
                          self.cfg["members"]])[:24]
         if not confirmation:
             return dict(review=review, remote=self.cfg["remote"], rows=outgoing,
-                        groups=self.cfg["selected"], devices=self.cfg["members"])
+                        groups=self.cfg["upload"], devices=self.cfg["members"])
         require(confirmation == review, "范围、设备或内容已变化，请重新预览")
-        for r in outgoing:
+        if self.software_out:
+            remote = set(self.cfg["remote_software"]) | self.software_out
+            self.remote[INVENTORY] = merged_manifest(remote)
+        files = [r for r in outgoing if not r["path"].startswith("package:")]
+        for r in files:
             p = r["path"]
             if p in self.local:
                 self.remote[p] = self.local[p]
             else:
                 self.remote.pop(p)
         self.head = self.vault.publish(self.head, self.doc)
-        for r in outgoing:
+        self.cfg["remote_software"] = sorted(manifest(self.remote.get(INVENTORY), self.home))
+        self.cfg["remote_files"] = sorted(self.remote)
+        self.cfg["known"] = sorted(set(group(k) for k in self.remote))
+        for r in files:
             p = r["path"]
             self.base[p] = fingerprint(self.local.get(p))
-        self.cfg["approved"] = list(self.cfg["selected"])
-        self.compare()
+        self.cfg["approved"] = list(self.cfg["upload"])
+        self.cfg["pending"] = [r for r in self.cfg["pending"] if r not in outgoing]
         self.event("push", len(outgoing))
         return self.status()
