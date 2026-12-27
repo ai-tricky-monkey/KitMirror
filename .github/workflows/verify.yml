@@ -9,19 +9,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: sudo apt-get update -qq && sudo apt-get install -y age openssh-client
+      - name: Install pinned age for Linux
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz -o age.tar.gz
+          echo '63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  age.tar.gz' | shasum -a 256 -c -
+          tar -xzf age.tar.gz
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
       - run: python3 -m unittest discover -s tests -v
   mac:
-    runs-on: macos-26-intel
+    runs-on: ${{ vars.KITMIRROR_RUNNER || 'macos-26-intel' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install pinned age for the Intel runner
+      - name: Install pinned age for macOS
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-darwin-amd64.tar.gz -o age.tar.gz
-          echo '1e85787809b37cd1917f67029f47f47ee9c9940545beb1f60e08ee5feac3fade  age.tar.gz' | shasum -a 256 -c -
+          arch=amd64
+          checksum=1e85787809b37cd1917f67029f47f47ee9c9940545beb1f60e08ee5feac3fade
+          if [ "$(uname -m)" = arm64 ]; then
+            arch=arm64
+            checksum=4df1e454ac5385da12332df159e74c1c834cd59aac80dc084d0dcac3a9ce4876
+          fi
+          curl -fsSL --retry 3 "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-darwin-$arch.tar.gz" -o age.tar.gz
+          echo "$checksum  age.tar.gz" | shasum -a 256 -c -
           tar -xzf age.tar.gz
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
       - run: python3 -m unittest discover -s tests -v

@@ -20,7 +20,7 @@ def public_card(key):
 
 
 def parse_card(value):
-    require(len(value) < 1024, "配对码过长")
+    require(len(value) < 4096, "配对码过长")
     try:
         key = json.loads(base64.urlsafe_b64decode(value))
     except (ValueError, TypeError):
@@ -31,7 +31,7 @@ def parse_card(value):
 
 def check_key(k):
     require(isinstance(k, dict) and set(k) == {"age", "sign"} and
-            re.fullmatch(r"age1[a-z0-9]{58}", k["age"]) and
+            re.fullmatch(r"age1pq1[a-z0-9]{1800,2200}", k["age"]) and
             re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/]{68}", k["sign"]), "设备公钥无效")
 
 
@@ -42,7 +42,7 @@ class Keys:
         self.signer = root / "device"
         if not self.age.exists() and not self.signer.exists():
             require(not (root / "state.json").exists(), "设备密钥丢失，请从备份恢复或重新配对")
-            run(["age-keygen", "-o", self.age])
+            run(["age-keygen", "-pq", "-o", self.age], reason="请安装 age 1.3 或以上版本")
             run(["ssh-keygen", "-q", "-t", "ed25519", "-C", "kitmirror", "-N", "", "-f", self.signer])
         for p in (self.age, self.signer):
             require(p.is_file() and not p.is_symlink() and not p.stat().st_mode & 0o077,
