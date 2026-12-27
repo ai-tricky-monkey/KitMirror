@@ -111,7 +111,7 @@ private struct ScopeListHeader: View {
             Text(hasFilter ? "匹配 \(results.ids.count) 项" : "共 \(results.ids.count) 项")
                 .fontWeight(.medium).foregroundStyle(.primary)
             if results.checkedCount > 0 {
-                Text("已选 \(results.checkedCount)").foregroundStyle(.secondary)
+                Text("其中已选 \(results.checkedCount)").foregroundStyle(.secondary)
             }
             Spacer(minLength: 5)
             if model.scopeTab == "应用" {
@@ -199,7 +199,7 @@ private struct ScopeFooter: View {
                         Circle().fill(.orange).frame(width: 6, height: 6)
                             .accessibilityLabel("未保存")
                     }
-                    Text(model.direction.title + "已选 \(model.selection.count) 项")
+                    Text(model.direction.title + "共选 \(model.selection.count) 项")
                         .font(.system(size: 13, weight: .semibold)).monospacedDigit()
                 }
                 Text(info).font(.caption).foregroundStyle(.secondary).lineLimit(2)

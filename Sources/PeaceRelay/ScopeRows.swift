@@ -49,6 +49,15 @@ private struct GroupRow: View {
     private var partial: Bool { !full && !selectedFiles.isEmpty }
     private var isSkill: Bool { item.kind == "Skills" }
     private var checked: Bool { full || partial }
+    // A group may be fully on, fully off, or restricted to specific files.
+    // Use the native mixed checkbox without expanding a partial draft on render.
+    private var groupBindings: [Binding<Bool>] {
+        let update: (Bool) -> Void = { value in
+            if full != value || partial { model.changeGroup(key, active: value) }
+        }
+        let whole = Binding(get: { full }, set: update)
+        return partial ? [whole, Binding(get: { checked }, set: update)] : [whole]
+    }
     private var sensitive: Bool { key == "shell" || key == "accounts" }
     private var versions: String { model.appVersions(key, remote: model.browsingCloud) }
 
@@ -71,17 +80,13 @@ private struct GroupRow: View {
     }
 
     private var fileTitle: String {
-        let available = files.filter(source.contains).count
-        if partial { return "已选 \(selectedFiles.count) / \(files.count)" }
-        return "\(available) 个文件"
+        ScopeFileSummary.label(files: files, available: source, selected: selectedFiles)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 13) {
-                Toggle(isOn: Binding(get: { checked }, set: { active in
-                    model.changeGroup(key, active: active)
-                })) {
+                Toggle(sources: groupBindings, isOn: \.self) {
                     HStack(spacing: 10) {
                         GroupIcon(item: item)
                         if isSkill || item.kind == "Profiles" {
@@ -131,7 +136,8 @@ private struct GroupRow: View {
                 }
                 PreviewButton(title: partial ? "预览已选" : "预览", name: item.title) {
                     model.inspect(partial ? selectedFiles.map { "file:" + $0 } : [key])
-                }.disabled(model.busy || model.loggingIn)
+                }.disabled(model.busy || model.loggingIn ||
+                    (!files.isEmpty && !files.contains(where: source.contains) && !partial))
             }
             .padding(.horizontal, 15).padding(.vertical, isSkill ? 3 : 8)
             .background(hovering ? Color.primary.opacity(0.042) : Color.clear)

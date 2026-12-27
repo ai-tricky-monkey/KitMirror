@@ -25,8 +25,9 @@ private struct SmokeTransfer: Decodable {
                   let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
                   let view = window.contentView else { exit(3) }
             let originalAppearance = window.appearance
+            let appAppearance = NSApp.appearance
             let originalFrame = window.frame
-            window.appearance = NSAppearance(named: .aqua)
+            appearance(.aqua, window: window)
             window.setContentSize(NSSize(width: 1080, height: 740))
             await capture(view, home, "preview")
             model.openRange(.upload)
@@ -44,11 +45,17 @@ private struct SmokeTransfer: Decodable {
             model.scanStep = ""
             model.lastScan = Date()
             model.restoreSelections()
+            model.inspect(["claude"])
+            await waitUntil { window.sheets.first?.isVisible == true }
+            guard let inspector = window.sheets.first?.contentView else { exit(6) }
+            await capture(inspector, home, "inspector")
+            model.localFiles = nil
+            await waitUntil { window.sheets.isEmpty }
 
             model.openRange(.download, tab: "Skills")
             await capture(view, home, "skills")
             window.setContentSize(NSSize(width: 870, height: 600))
-            window.appearance = NSAppearance(named: .darkAqua)
+            appearance(.darkAqua, window: window)
             model.preferences[model.filterKey].search = "demo"
             let result = ScopeResults(model, filter: model.preferences[model.filterKey])
             guard result.ids.count == 3 else { exit(13) }
@@ -60,11 +67,14 @@ private struct SmokeTransfer: Decodable {
             model.restoreSelections()
             model.openRange(.upload, tab: "软件清单")
             await capture(view, home, "dark")
-            window.appearance = NSAppearance(named: .aqua)
+            appearance(.aqua, window: window)
             window.setContentSize(NSSize(width: 1080, height: 740))
 
             model.section = "设备与设置"
             await capture(view, home, "setup")
+            model.github = GitHubList(github: GitHubUser(login: "example", id: 1), source: "app",
+                                      repositories: [])
+            await capture(view, home, "new-repository")
             model.github = GitHubList(github: GitHubUser(login: "example", id: 1), source: "app",
                                       repositories: ["example/drafts", "example/PeaceRelay-vault"])
             await capture(view, home, "repository")
@@ -91,7 +101,9 @@ private struct SmokeTransfer: Decodable {
             model.review = nil
             await waitUntil { window.sheets.isEmpty }
             await capture(view, home, "dismissed")
+            view.appearance = nil
             window.appearance = originalAppearance
+            NSApp.appearance = appAppearance
             window.setFrame(originalFrame, display: false)
             NSApp.terminate(nil)
         }
@@ -125,11 +137,22 @@ private struct SmokeTransfer: Decodable {
         exit(7)
     }
 
-    private static func capture(_ view: NSView, _ home: String, _ name: String) async {
+    private static func appearance(_ name: NSAppearance.Name, window: NSWindow) {
+        let value = NSAppearance(named: name)
+        NSApp.appearance = value
+        window.appearance = value
+        window.contentView?.appearance = value
+    }
+
+    private static func capture(_ content: NSView, _ home: String, _ name: String) async {
         try? await Task.sleep(for: .milliseconds(650))
+        // Include the window's real toolbar and title area, not just the split view.
+        let view = content.superview ?? content
         view.layoutSubtreeIfNeeded()
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(4) }
-        view.cacheDisplay(in: view.bounds, to: rep)
+        content.effectiveAppearance.performAsCurrentDrawingAppearance {
+            view.cacheDisplay(in: view.bounds, to: rep)
+        }
         let url = URL(fileURLWithPath: home).appendingPathComponent("PeaceRelay-" + name + ".png")
         do {
             guard let png = rep.representation(using: .png, properties: [:]) else { exit(4) }

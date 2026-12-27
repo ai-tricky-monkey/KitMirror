@@ -33,8 +33,9 @@ struct Dashboard: View {
                     ToolbarItem(placement: .principal) {
                         DirectionPicker(direction: $model.direction, up: model.uploads.count, down: model.downloads.count)
                     }
+                    ToolbarItem { Spacer() }
                 }
-                ToolbarItem(placement: .automatic) { CloudBadge() }
+                ToolbarItem(placement: .primaryAction) { CloudBadge() }
                 if model.snapshot.configured {
                     ToolbarItemGroup(placement: .primaryAction) {
                         Button {

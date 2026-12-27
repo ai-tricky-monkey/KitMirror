@@ -86,8 +86,11 @@ struct GitHubSetup: View {
                     Label("当前账号   @" + user.login, systemImage: "checkmark.circle.fill").foregroundStyle(mintInk)
                 }
                 HStack {
-                    Button(model.github == nil ? "登录 GitHub" : "登录其他账号") { model.login() }
-                        .buttonStyle(.borderedProminent)
+                    if model.github == nil {
+                        Button("登录 GitHub") { model.login() }.buttonStyle(.borderedProminent)
+                    } else {
+                        Button("登录其他账号") { model.login() }
+                    }
                     Button("使用本机 GitHub CLI 账号") {
                         model.github = nil
                         model.run(["repositories", "--source", "cli"])

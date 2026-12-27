@@ -2,6 +2,15 @@ import XCTest
 @testable import PeaceRelay
 
 final class ScopeTests: XCTestCase {
+    func testFileSummaryCountsSelectableFilesAndFlagsMissingSelections() {
+        let files = ["settings", "rules", "missing"]
+        let available = Set(["settings", "rules", "other-app"])
+        XCTAssertEqual(ScopeFileSummary.label(files: files, available: available, selected: []), "2 个文件")
+        XCTAssertEqual(ScopeFileSummary.label(files: files, available: available, selected: ["rules"]), "已选 1 / 2")
+        XCTAssertEqual(ScopeFileSummary.label(files: files, available: available, selected: ["missing"]), "已选 1 · 缺失 1")
+        XCTAssertEqual(ScopeFileSummary.label(files: files, available: [], selected: []), "配置缺失")
+    }
+
     @MainActor private func makeModel() -> Model {
         let m = Model(start: false)
         var s = Snapshot()

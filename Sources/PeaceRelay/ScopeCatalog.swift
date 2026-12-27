@@ -1,6 +1,16 @@
 import Foundation
 import Observation
 
+enum ScopeFileSummary {
+    static func label(files: [String], available: Set<String>, selected: [String]) -> String {
+        let count = files.filter(available.contains).count
+        guard !selected.isEmpty else { return count == 0 ? "配置缺失" : "\(count) 个文件" }
+        let missing = selected.filter { !available.contains($0) }.count
+        if missing > 0 { return "已选 \(selected.count) · 缺失 \(missing)" }
+        return "已选 \(selected.count) / \(count)"
+    }
+}
+
 /// Build natural ordering and membership sets once per snapshot, not on a keystroke.
 struct ScopeCatalog {
     let byKind: [String: [Item]]

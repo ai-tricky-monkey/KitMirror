@@ -31,6 +31,7 @@ import SwiftUI
             let result = try JSONDecoder().decode(Result.self, from: data)
             paths = result.paths ?? []
             error = result.error ?? ""
+            if error.isEmpty { selected = paths.first }
         } catch {
             self.error = "无法列出文件，请重新预览。"
         }
