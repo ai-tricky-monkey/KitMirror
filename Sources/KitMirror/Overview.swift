@@ -67,7 +67,8 @@ struct Overview: View {
                      "选择范围", !s.selected.isEmpty && !model.dirty) { model.openRange(s.configured && !s.owner ? .download : .upload) }
                 Divider()
                 step(3, s.configured && !s.owner ? "预览下载，检查版本和缺失的软件" : "预览上传，核对文件、软件版本和授权设备",
-                     s.configured && !s.owner ? "预览下载" : "预览上传", !s.last.isEmpty) {
+                     s.configured && !s.owner ? "预览下载" : "预览上传",
+                     s.events.contains { $0.action == (s.owner ? "push" : "pull") }) {
                     let direction: Direction = s.configured && !s.owner ? .download : .upload
                     if s.selected.isEmpty || model.dirty { model.openRange(direction) }
                     else { model.prepare(direction) }

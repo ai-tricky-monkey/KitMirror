@@ -35,7 +35,7 @@ private struct VersionRow: View {
             Button("取消", role: .cancel) {}
             Button("确认安装") {
                 model.run(["install-version", item.key, "--confirm-version", item.remote],
-                          success: "已检查安装版本，请重新核验下载范围。")
+                          success: "已安装指定版本并核验下载范围")
             }
         } message: {
             Text(item.key.hasPrefix("package:") ? "仅当 Homebrew 提供对应版本时安装。安装可能执行脚本，不自动降级。" :
@@ -47,16 +47,47 @@ private struct VersionRow: View {
 private struct CheckRow: View {
     let check: FileCheck
     let isPreview: Bool
-    var body: some View {
-        HStack {
+    let direction: Direction
+
+    private func status(_ item: CheckedFile) -> String {
+        switch item.state {
+        case "excluded": return "未选"
+        case "missing": return direction == .upload ? "本机缺失" : "云端缺失"
+        case "equal": return "一致"
+        default: return isPreview ? "有差异" : "未一致"
+        }
+    }
+
+    private var summary: some View {
+        HStack(spacing: 8) {
             Text(check.title).lineLimit(2)
             Spacer()
+            if check.excluded > 0 { Text("\(check.excluded) 未选").foregroundStyle(.secondary) }
+            if check.missing > 0 { Text("\(check.missing) 缺失").foregroundStyle(.orange) }
             if check.total == 0 {
                 Text("未发现可迁移配置").foregroundStyle(.orange)
             } else {
                 Text(isPreview ? "共 \(check.total) 项 · \(check.matched) 已一致" : "\(check.matched) / \(check.total) 项一致")
                     .monospacedDigit().foregroundStyle(check.passed ? mintInk : (isPreview ? accent : Color.orange))
             }
+        }
+    }
+
+    var body: some View {
+        if check.items.isEmpty {
+            summary
+        } else {
+            DisclosureGroup {
+                ForEach(check.items) { item in
+                    HStack(alignment: .top) {
+                        Text(readablePath(item.path)).font(.callout.monospaced()).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Text(status(item)).font(.callout).fixedSize()
+                            .foregroundStyle(item.state == "missing" ? Color.orange : Color.secondary)
+                    }.padding(.vertical, 3)
+                }
+            } label: { summary }
         }
     }
 }
@@ -76,6 +107,10 @@ struct ReviewSheet: View {
             if let count = review.conflicts, count > 0 {
                 Label("\(count) 项冲突或删除需要单独确认，下载将跳过它们。", systemImage: "tray").foregroundStyle(.orange)
             }
+            if review.checks.contains(where: { $0.total == 0 || $0.missing > 0 }) {
+                Label("所选配置有缺失，展开下方项目查看。仅同步可用内容，核验将保留提示。", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
             List {
                 if !review.applications.isEmpty {
                     Section("软件与版本") {
@@ -85,7 +120,7 @@ struct ReviewSheet: View {
                     }
                 }
                 Section("配置和 Skill") {
-                    ForEach(review.checks) { check in CheckRow(check: check, isPreview: true) }
+                    ForEach(review.checks) { check in CheckRow(check: check, isPreview: true, direction: model.reviewDirection) }
                 }
                 Section("本次变更") {
                     if review.rows.isEmpty {
@@ -154,7 +189,7 @@ struct VerificationView: View {
                         }
                         Panel {
                             Text("配置内容").font(.headline)
-                            ForEach(report.checks) { check in CheckRow(check: check, isPreview: false) }
+                            ForEach(report.checks) { check in CheckRow(check: check, isPreview: false, direction: report.direction) }
                             if !report.discrepancies.isEmpty {
                                 Divider()
                                 ForEach(report.discrepancies, id: \.self) { path in

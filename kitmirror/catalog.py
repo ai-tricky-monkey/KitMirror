@@ -58,14 +58,38 @@ def allowed_text(rel):
             and Path(rel).suffix.lower() in EDITABLE)
 
 
-def catalog(home):
-    result = {k: {"id": k, "title": LABELS[k], "count": sum((home / p).is_file() for p in paths)}
-              for k, paths in FIXED.items()}
+def available_files(home):
+    """Discover names only. Never traverse an unsafe parent to populate an unrelated group."""
+    files = set()
+    for names in FIXED.values():
+        for name in names:
+            try:
+                p = home_path(home, name)
+                if not p.is_symlink() and p.is_file():
+                    files.add(name)
+            except (OSError, Problem):
+                continue
+    try:
+        files.update(peace_paths(home))
+    except (OSError, Problem):
+        pass
+    return files
+
+
+def catalog(home, available=None):
+    if available is None:
+        available = available_files(home)
+    result = {k: {"id": k, "title": LABELS[k], "count": sum(p in available for p in names)}
+              for k, names in FIXED.items()}
     for app in APPS:
-        root = home_path(home, app + "/skills")
-        if not root.is_dir() or root.is_symlink():
+        try:
+            root = home_path(home, app + "/skills")
+            if root.is_symlink() or not root.is_dir():
+                continue
+            folders = list(root.iterdir())
+        except (OSError, Problem):
             continue
-        for p in root.iterdir():
+        for p in folders:
             if not re.fullmatch(SKILL_NAME, p.name) or not p.is_dir():
                 continue
             if p.is_symlink() and (app == ".agents" or p.resolve() != home / ".agents/skills" / p.name):
@@ -74,12 +98,15 @@ def catalog(home):
                 continue
             key = "skill:" + p.name
             result.setdefault(key, {"id": key, "title": p.name, "count": 0})["count"] += 1
-    folder = home_path(home, ".config/kitmirror/profiles")
-    if folder.is_dir() and not folder.is_symlink():
-        for p in folder.iterdir():
-            if p.is_dir() and not p.is_symlink() and re.fullmatch(SKILL_NAME, p.name):
-                key = "profile:" + p.name
-                result[key] = dict(id=key, title=p.name, count=1)
+    try:
+        folder = home_path(home, ".config/kitmirror/profiles")
+        if not folder.is_symlink() and folder.is_dir():
+            for p in folder.iterdir():
+                if not p.is_symlink() and p.is_dir() and re.fullmatch(SKILL_NAME, p.name):
+                    key = "profile:" + p.name
+                    result[key] = dict(id=key, title=p.name, count=1)
+    except (OSError, Problem):
+        pass
     return result
 
 

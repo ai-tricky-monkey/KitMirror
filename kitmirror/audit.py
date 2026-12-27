@@ -1,11 +1,11 @@
 """Build human-readable preflight and postflight checks for a single direction."""
 from . import software
-from .catalog import group
+from .catalog import available_files, group
 from .scope import expanded, includes, manifest
 from .tools import INVENTORY
 
 
-def collect(engine, direction, check_login=False):
+def collect(engine, direction, check_login=False, verifying=False):
     scope = engine.cfg[direction]
     active = expanded(scope)
     local = software.probes(engine.home, active, engine.cfg.get("offline"))
@@ -30,10 +30,12 @@ def collect(engine, direction, check_login=False):
                 account = status
                 if mark:
                     proofs[key] = mark
-                    if upload:
+                    if upload and not verifying:
                         account = "included"
                     elif previous.get(key):
                         account = "match" if previous[key] == mark else "mismatch"
+                    elif verifying:
+                        account = "unrecorded"
             elif not here:
                 account = "unknown"
         if not upload and not there and key in software.DESKTOP and here:
@@ -54,27 +56,53 @@ def summarize(engine, direction, applications):
     target = local if incoming else remote
     # Compare normalized content including executable bits and link records.
     checks = []
+    # An explicit file stays in the expected set even when it is absent at
+    # both ends. A whole group only selects the portable files it actually has.
+    chosen, excluded = {}, {}
+    partial = {k[5:] for k in active if k.startswith("file:")}
+    candidates = set(source) | partial
+    if partial and not incoming:
+        candidates.update(available_files(engine.home))
+    for path in sorted(candidates - {INVENTORY}):
+        key = group(path)
+        if key not in requested:
+            continue
+        if includes(active, path):
+            chosen.setdefault(key, []).append(path)
+        else:
+            excluded.setdefault(key, []).append(path)
     for key in sorted(requested):
         if key.startswith("package:") or key == "tools":
             continue
-        paths = [p for p in source if p != INVENTORY and group(p) == key and includes(active, p)]
-        matches = sum(source[p] == target.get(p) for p in paths)
-        checks.append(dict(group=key, total=len(paths), matched=matches))
+        paths = chosen.get(key, [])
+        items = [dict(path=p, state="missing" if p not in source else
+                      "equal" if source[p] == target.get(p) else "different") for p in paths]
+        matches = sum(item["state"] == "equal" for item in items)
+        items.extend(dict(path=p, state="excluded") for p in excluded.get(key, []))
+        checks.append(dict(group=key, total=len(paths), matched=matches, items=items))
     if any(k == "tools" or k.startswith("package:") for k in scope):
         here = manifest(local.get(INVENTORY), engine.home)
         there = set(engine.cfg["remote_software"])
         wanted = {k for k in scope if k.startswith("package:")}
         if "tools" in scope:
             wanted = there if incoming else here
-        matches = len(wanted.intersection(here if incoming else there))
-        checks.append(dict(group="tools", total=len(wanted), matched=matches))
+        other = here if incoming else there
+        items = [dict(path=k, state="equal" if k in other else "different") for k in sorted(wanted)]
+        checks.append(dict(group="tools", total=len(wanted), matched=len(wanted & other), items=items))
     discrepancies = [r["path"] for r in engine.rows if r["can_download" if incoming else "can_upload"]]
     file_ok = bool(checks) and all(c["total"] and c["matched"] == c["total"] for c in checks)
     version_ok = all(a["state"] == "equal" for a in applications)
     if not incoming:
         # A plugin cache name with an unknown version cannot prove version parity.
         version_ok = all(a["state"] == "equal" and a["local"] for a in applications)
-    login_ok = not incoming or all(a["account"] in ("unneeded", "match") for a in applications)
+    # An imported legacy list has names only, without per-item version checks.
+    if "tools" in scope:
+        version_ok = False
+    login_ok = (all(a["account"] in ("unneeded", "match") for a in applications) if incoming
+                else not any(a["account"] in ("unrecorded", "mismatch") for a in applications))
+    if engine.cfg.get("check_accounts"):
+        login_ok = login_ok and all(a["account"] == "match" for a in applications
+                                    if a["key"] in ("claude", "peaceclaude"))
     return dict(direction=direction, revision=engine.head[:10], checks=checks, applications=applications,
                 discrepancies=discrepancies, complete=bool(engine.head and file_ok and not discrepancies
                                                           and version_ok and login_ok))

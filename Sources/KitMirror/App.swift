@@ -4,6 +4,12 @@ import AppKit
 let accent = Color(red: 0.14, green: 0.38, blue: 0.84)
 let mintInk = Color(red: 0.10, green: 0.58, blue: 0.45)
 
+private struct SmokeTransfer: Decodable {
+    let original, state: Snapshot
+    let plan: Review
+    let uploaded, result: Verification
+}
+
 @main struct KitMirrorApp: App {
     @StateObject private var model = Model()
     @Environment(\.openWindow) private var openWindow
@@ -33,7 +39,7 @@ let mintInk = Color(red: 0.10, green: 0.58, blue: 0.45)
                                     model.section = "设备与设置"
                                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                                         saveView(view, at: home, name: "setup")
-                                        NSApp.terminate(nil)
+                                        captureTransfer(view, at: home)
                                     }
                                 }
                             }
@@ -61,6 +67,35 @@ let mintInk = Color(red: 0.10, green: 0.58, blue: 0.45)
                 .disabled(!model.snapshot.configured || model.busy || model.loggingIn || model.dirty)
             Divider()
             Button("退出 KitMirror") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        }
+    }
+
+    private func captureTransfer(_ view: NSView, at home: String) {
+        let file = URL(fileURLWithPath: home).appendingPathComponent("KitMirror-demo.json")
+        guard let data = try? Data(contentsOf: file),
+              let demo = try? JSONDecoder().decode(SmokeTransfer.self, from: data),
+              demo.state.remote == "example/KitMirror-vault", demo.state.interval == 0,
+              demo.original.remote == demo.state.remote, demo.original.interval == 0,
+              demo.uploaded.complete, !demo.result.complete else { exit(5) }
+        model.snapshot = demo.original
+        model.restoreSelections()
+        model.section = "核验结果"
+        model.report = demo.uploaded
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            saveView(view, at: home, name: "upload")
+            model.snapshot = demo.state
+            model.restoreSelections()
+            model.report = demo.result
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                saveView(view, at: home, name: "verification")
+                model.reviewDirection = .download
+                model.review = demo.plan
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    guard let sheet = view.window?.sheets.first?.contentView else { exit(6) }
+                    saveView(sheet, at: home, name: "download")
+                    NSApp.terminate(nil)
+                }
+            }
         }
     }
 
@@ -167,7 +202,11 @@ struct Dashboard: View {
                     Label(model.error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if !model.banner.isEmpty {
-                    Label(model.banner, systemImage: "checkmark.circle.fill").foregroundStyle(mintInk)
+                    if model.report?.complete == false {
+                        Label(model.banner, systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+                    } else {
+                        Label(model.banner, systemImage: "checkmark.circle.fill").foregroundStyle(mintInk)
+                    }
                 }
                 Group {
                     switch model.section {

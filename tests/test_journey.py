@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from kitmirror.common import Problem, run, state_root
+from kitmirror.cli import dispatch, parser
 from kitmirror.engine import Engine
 from kitmirror.github import create, repositories
 from kitmirror.scope import validate_scope
@@ -113,3 +114,9 @@ class Journey(unittest.TestCase):
                 brew_install(self.a.home, "package:cask/demo", "1.0.0")
             self.assertEqual(brew.call_count, 1)
             self.assertEqual(brew.call_args.args[0][1], "info")
+
+    def test_legacy_install_does_not_ignore_pinned_cloud_version(self):
+        self.a.cfg = {"remote_software": ["package:formula/demo"]}
+        with patch("kitmirror.cli.packages") as install, self.assertRaises(Problem):
+            dispatch(self.a, parser().parse_args(["install", "formula", "demo"]))
+        install.assert_not_called()

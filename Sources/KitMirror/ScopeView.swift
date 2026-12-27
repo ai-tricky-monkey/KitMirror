@@ -39,7 +39,7 @@ struct ScopeView: View {
     private func changeFile(_ path: String, in key: String, _ active: Bool) {
         var ids = model.selection
         if ids.remove(key) != nil {
-            for value in children(key) { ids.insert("file:" + value) }
+            for value in children(key) where source.contains(value) { ids.insert("file:" + value) }
         }
         if active { ids.insert("file:" + path) } else { ids.remove("file:" + path) }
         model.selection = ids
@@ -166,7 +166,12 @@ struct ScopeView: View {
                     .font(.caption).foregroundStyle(accent)
             }
             Text(String(parts.first ?? "")).foregroundStyle(.secondary)
-            Button("预览") { model.inspect([id]) }.buttonStyle(.link)
+            Button("预览") {
+                let linked = model.linkedApp(id).map { app in
+                    children(app).map { "file:" + $0 }.filter { model.selection.contains($0) }
+                } ?? []
+                model.inspect([id] + linked)
+            }.buttonStyle(.link)
         }.padding(.vertical, 10).padding(.horizontal, 14)
         Divider()
     }
@@ -195,12 +200,15 @@ struct ScopeView: View {
                         if !expanded.insert(key).inserted { expanded.remove(key) }
                     }.buttonStyle(.link)
                 }
-                Button("预览") { model.inspect([key]) }.buttonStyle(.link)
+                Button(partial ? "预览已选" : "预览") {
+                    let subset = files.map { "file:" + $0 }.filter { model.selection.contains($0) }
+                    model.inspect(partial ? subset : [key])
+                }.buttonStyle(.link)
             }
             if expanded.contains(key) {
                 ForEach(files, id: \.self) { name in
                     HStack {
-                        Toggle(name, isOn: Binding(get: { full || model.selection.contains("file:" + name) },
+                        Toggle(name, isOn: Binding(get: { (full && source.contains(name)) || model.selection.contains("file:" + name) },
                                                    set: { changeFile(name, in: key, $0) }))
                             .toggleStyle(.checkbox).font(.system(.callout, design: .monospaced)).lineLimit(2)
                         Spacer()

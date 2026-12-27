@@ -105,6 +105,10 @@ def dispatch(e, a):
     if c == "packages":
         return packages(e.home)
     if c == "install":
+        if a.kind in ("formula", "cask") and e.cfg:
+            key = "package:" + a.kind + "/" + a.name
+            require(key not in e.cfg.get("remote_software", []),
+                    "云端清单中的软件需先核验下载范围，再用 install-version 确认指定版本")
         return packages(e.home, a.kind, a.name)
     require(e.cfg, "请先连接私有配置仓库")
     if c == "select":

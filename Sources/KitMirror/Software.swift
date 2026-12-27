@@ -16,9 +16,10 @@ struct Software: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            Text("生成本机清单后，在同步范围中选择「软件清单」。插件缓存只能说明曾下载，不能说明已启用。")
+            Text("在「同步范围 → 软件清单」逐项选择软件，核对随附配置。插件缓存只说明曾下载，启用状态需在应用内确认。")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
+                Button("选择范围") { model.openRange(model.direction, tab: "软件清单") }
                 Button("本机预览") { model.run(["inventory-preview"], success: "仅在内存中展示名称，未保存或上传") }.buttonStyle(.borderedProminent)
                 Button("读取清单") { model.run(["packages"]) }
                 Button("重新盘点本机") {
@@ -39,7 +40,17 @@ struct Software: View {
                                 HStack {
                                     Text(name).textSelection(.enabled)
                                     Spacer()
-                                    if kind != "gemini" && !model.liveInventory {
+                                    let key = "package:" + kind + "/" + name
+                                    if let version = model.snapshot.remote_versions[key] {
+                                        Text("云端 " + (version == "unknown" ? "版本未知" : version)).foregroundStyle(.secondary)
+                                    }
+                                    if !model.liveInventory && (kind == "cask" || kind == "formula") {
+                                        if model.snapshot.download.contains(key) && !model.dirty {
+                                            Button("核验并查看安装选项") { model.run(["verify", "download"]) }
+                                        } else {
+                                            Button("选择下载范围") { model.openRange(.download, tab: "软件清单") }
+                                        }
+                                    } else if kind != "gemini" && !model.liveInventory {
                                         Button("安装") {
                                             confirm("安装 \(kind) 中的 \(name)？请确认软件来源可信，安装脚本可在本机执行。",
                                                     ["install", kind, name])

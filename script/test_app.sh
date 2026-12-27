@@ -33,9 +33,10 @@ if HOME="$tmp" CODEX_HOME="$tmp/.codex" ./script/install.sh --upgrade "$app"; th
     exit 1
 fi
 grep -q 'local edit' "$tmp/.codex/skills/kitmirror/SKILL.md"
+PYTHONPATH="$app/Contents/Resources" python3 -B tests/ui_fixture.py "$tmp/KitMirror-demo.json"
 open -n -W --env "HOME=$tmp" "$app" --args --kitmirror-smoke
 test -s "$tmp/KitMirror-preview.png"
-for name in preview skills scope setup; do
+for name in preview skills scope setup upload download verification; do
   test -s "$tmp/KitMirror-$name.png"
   cp "$tmp/KitMirror-$name.png" "dist/$name.png"
 done

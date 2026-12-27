@@ -3,12 +3,12 @@ import time
 import uuid
 
 from . import audit, github, software
-from .catalog import FIXED, catalog, group, install, paths, read_item, scan
+from .catalog import FIXED, available_files, catalog, group, install, read_item, scan
 from .scope import (details, expanded, includes, manifest, merged_manifest, names, selected_names,
                     software_selected, validate_scope)
 from .tools import INVENTORY, inventory
-from .portable import BUNDLE_GROUPS, PROFILE_FILE, peace_paths
-from .common import SCHEMA, atomic, digest, pack, read_json, require
+from .portable import BUNDLE_GROUPS, PROFILE_FILE, settings_key
+from .common import SCHEMA, Problem, atomic, digest, pack, read_json, require
 from .vault import Keys, Vault, parse_card, public_card
 
 
@@ -74,14 +74,15 @@ class Engine:
         atomic(self.file, pack(self.cfg))
 
     def status(self):
-        choices = catalog(self.home)
+        local = available_files(self.home)
+        choices = catalog(self.home, local)
         cfg = self.cfg or {}
         for key in cfg.get("known", []) + self.scope["selected"]:
             if key.startswith(("file:", "package:", "settings:")):
                 continue
             choices.setdefault(key, dict(id=key, title=key.split(":")[-1], count=0))
         options = {k: list(v) for k, v in FIXED.items() if k != "tools"}
-        extra = set(peace_paths(self.home))
+        extra = {p for p in local if PROFILE_FILE.fullmatch(p)}
         extra.update(p for p in cfg.get("remote_files", []) if PROFILE_FILE.fullmatch(p))
         extra.update(k[5:] for k in self.scope["selected"] if k.startswith("file:") and PROFILE_FILE.fullmatch(k[5:]))
         options["peaceclaude"] += sorted(extra)
@@ -91,7 +92,7 @@ class Engine:
                 "remote_versions": cfg.get("remote_versions", {}),
                 **details(self.scope), "known": cfg.get("known", []),
                 "remote_files": cfg.get("remote_files", []), "remote_software": cfg.get("remote_software", []),
-                "local_files": paths(self.home, [k for k in FIXED if k != "tools"]),
+                "local_files": sorted(local - {INVENTORY}),
                 "options": options, "associations": BUNDLE_GROUPS,
                 **{k: cfg.get(k, d) for k, d in dict(events=[], pending=[], id="",
                     members=[], interval=0, last="", share_events=False, approved=[]).items()}}
@@ -316,7 +317,8 @@ class Engine:
             def exclude(scope):
                 return [k for k in scope if k != group(p)
                         and not (k.startswith(("package:cask/", "package:formula/")) and
-                                 BUNDLE_GROUPS.get(k.split("/", 1)[1]) == group(p))
+                                 (BUNDLE_GROUPS.get(k.split("/", 1)[1]) or
+                                  settings_key(k.split("/", 1)[1])) == group(p))
                         and not (k.startswith("file:") and group(k[5:]) == group(p))]
             self.configure(upload=exclude(self.cfg["upload"]), download=exclude(self.cfg["download"]))
         else:
@@ -375,7 +377,7 @@ class Engine:
         require(direction in ("upload", "download"), "同步方向无效")
         self.fetch()
         self.compare(include_upload=direction == "upload", include_download=direction == "download")
-        applications, _, _ = audit.collect(self, direction, check_login=True)
+        applications, _, _ = audit.collect(self, direction, check_login=True, verifying=True)
         result = audit.summarize(self, direction, applications)
         self.save()
         return result

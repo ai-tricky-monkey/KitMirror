@@ -100,6 +100,52 @@ class Audit(unittest.TestCase):
         login.return_value = ("signed_in", "b" * 64)
         self.assertFalse(self.b.verify("download")["complete"])
         self.assertEqual(self.b.verify("download")["applications"][0]["account"], "mismatch")
+        upload = self.a.verify("upload")
+        self.assertEqual(upload["applications"][0]["account"], "mismatch")
+        self.assertFalse(upload["complete"])
+
+    def test_explicit_missing_file_blocks_green_and_excluded_content_is_not_read(self):
+        present = ".agents/memory/global-rules.md"
+        missing = ".agents/mcp/mcp.json"
+        self.put(self.home, present, "Example")
+        self.connect(["file:" + present, "file:" + missing])
+        self.b.pull()
+        for machine, direction in ((self.a, "upload"), (self.b, "download")):
+            check = machine.verify(direction)
+            self.assertFalse(check["complete"])
+            row = check["checks"][0]
+            self.assertEqual((row["matched"], row["total"]), (1, 2))
+            self.assertIn({"path": missing, "state": "missing"}, row["items"])
+        self.a.configure(upload=["file:" + present])
+        self.put(self.home, missing, "do not copy")
+        check = self.a.verify("upload")
+        self.assertTrue(check["complete"])
+        self.assertIn({"path": missing, "state": "excluded"}, check["checks"][0]["items"])
+        self.assertNotIn("do not copy", json.dumps(check))
+        self.assertNotIn(missing, self.a.doc["files"])
+
+    def test_unrelated_parent_link_does_not_break_catalog_or_authorize_scanning(self):
+        self.put(self.other, "settings.json", '{"ui":"dark"}')
+        (self.home / ".claude").symlink_to(self.other, target_is_directory=True)
+        (self.home / ".peaceclaude").symlink_to(self.other, target_is_directory=True)
+        self.put(self.home, ".codex/config.toml", "model = 'example'")
+        state = self.a.status()
+        self.assertNotIn(".claude/settings.json", state["local_files"])
+        self.assertIn(".codex/config.toml", state["local_files"])
+        self.a.configure(upload=["claude"])
+        with self.assertRaises(Problem):
+            self.a.publish()
+
+    @patch("kitmirror.software.probes", return_value={"claude": "2.1.0"})
+    def test_version_alone_is_not_a_restored_configuration(self, probes):
+        self.a.configure(upload=["claude"])
+        preview = self.a.publish()
+        self.assertEqual(preview["checks"][0]["total"], 0)
+        self.assertEqual(preview["rows"], [])
+        self.a.publish(preview["review"])
+        result = self.a.verify("upload")
+        self.assertEqual(result["applications"][0]["state"], "equal")
+        self.assertFalse(result["complete"])
 
     @patch("kitmirror.engine.inventory", return_value={"formula": ["sample"]})
     def test_software_includes_recognized_config_but_not_arbitrary_data(self, packages):

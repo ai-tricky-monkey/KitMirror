@@ -19,7 +19,7 @@ struct AppVersion: Codable, Identifiable {
     var identity: String {
         ["match":"账号一致","mismatch":"账号不一致","manual":"需在应用内核对账号",
          "signed_in":"已登录，账号待核对","included":"已包含账号核对摘要",
-         "unknown":"登录状态待检查"][account] ?? ""
+         "unrecorded":"云端没有可核对的账号摘要","unknown":"登录状态待检查"][account] ?? ""
     }
     var installable: Bool {
         (["claude","gemini","codex"].contains(key) || key.hasPrefix("package:formula/") || key.hasPrefix("package:cask/"))
@@ -38,11 +38,19 @@ struct AppVersion: Codable, Identifiable {
     }
 }
 
+struct CheckedFile: Codable, Identifiable {
+    let path, state: String
+    var id: String { path }
+}
+
 struct FileCheck: Codable, Identifiable {
     let group: String
     let total, matched: Int
+    let items: [CheckedFile]
     var id: String { group }
     var passed: Bool { total > 0 && matched == total }
+    var missing: Int { items.filter { $0.state == "missing" }.count }
+    var excluded: Int { items.filter { $0.state == "excluded" }.count }
     var title: String {
         ["codex":"Codex","claude":"Claude","gemini":"Gemini","peaceclaude":"PeaceClaude",
          "accounts":"云账号","tools":"软件清单","shell":"Shell","agents":"共享规则"][group]

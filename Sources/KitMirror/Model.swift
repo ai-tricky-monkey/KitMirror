@@ -271,6 +271,22 @@ enum Command {
         snapshot = try JSONDecoder().decode(Snapshot.self, from: latest)
     }
 
+    private func recheck(_ flow: Direction, openResult: Bool) async throws {
+        stage?.completed = 2
+        stage?.title = "重新读取两端文件，核验配置和版本"
+        let check = try await Task.detached { try Command.run(["verify", flow.rawValue]) }.value
+        let decoder = JSONDecoder()
+        if let err = try decoder.decode(Reply.self, from: check).error {
+            error = "操作已结束，核验未通过。" + err
+            return
+        }
+        let result = try decoder.decode(Verification.self, from: check)
+        try await refresh()
+        report = result
+        stage?.completed = 3
+        if openResult { section = "核验结果" }
+    }
+
     func run(_ args: [String], success: String = "") {
         guard !busy && !loggingIn else { return }
         busy = true
@@ -281,7 +297,10 @@ enum Command {
         if let flow = transfer {
             report = nil
             stage = TransferStage(direction: flow, completed: 1, title: flow == .upload ? "加密并上传已确认的变更" : "检查云端、备份并应用配置")
-        } else if ["scope", "resolve", "install-version", "install", "plan", "verify", "restore", "account-check", "preview", "download-preview"].contains(first) {
+        } else if first == "install-version" {
+            report = nil
+            stage = TransferStage(direction: .download, completed: 1, title: "核对来源并安装指定版本")
+        } else if ["scope", "resolve", "install", "inventory", "plan", "verify", "restore", "account-check", "preview", "download-preview", "pair", "revoke"].contains(first) {
             report = nil
         }
         Task {
@@ -324,7 +343,9 @@ enum Command {
                     liveInventory = first == "inventory-preview"
                     packages = try decoder.decode([String:[String]].self, from: data)
                     if liveInventory { inventory = packages }
-                } else if first == "restore" || first == "inventory" || first == "install" || first == "install-version" {
+                } else if first == "install-version" {
+                    try await recheck(.download, openResult: true)
+                } else if first == "restore" || first == "inventory" || first == "install" {
                     if first == "inventory" {
                         liveInventory = false
                         let list = try await Task.detached { try Command.run(["packages"]) }.value
@@ -340,21 +361,14 @@ enum Command {
                     else { lastNotice = "" }
                     if first == "init" { openRange(snapshot.owner ? .upload : .download) }
                     if let flow = transfer {
-                        stage?.completed = 2
-                        stage?.title = "重新读取两端文件，核验配置和版本"
-                        let check = try await Task.detached { try Command.run(["verify", flow.rawValue]) }.value
-                        if let err = try decoder.decode(Reply.self, from: check).error {
-                            error = "传输已结束，核验未通过。" + err
-                            return
-                        }
-                        report = try decoder.decode(Verification.self, from: check)
-                        try await refresh()
-                        stage?.completed = 3
-                        if first == "push" || args.contains("--confirm") { section = "核验结果" }
+                        try await recheck(flow, openResult: first == "push" || args.contains("--confirm"))
                     }
                 }
                 loaded = true
-                banner = (transfer != nil && report?.complete == false) ? "传输已结束，仍有项目需要核对" : success
+                if error.isEmpty {
+                    banner = ((transfer != nil || first == "install-version") && report?.complete == false)
+                        ? "操作已完成，仍有项目需要核对" : success
+                }
             } catch {
                 self.error = "无法启动同步引擎或读取结果，请检查命令行工具和安装包。"
             }
