@@ -8,7 +8,7 @@ INVENTORY = ".config/kitmirror/tools.json"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9@+._-]{0,100}")
 
 
-def inventory(home):
+def inventory(home, preview=False):
     formulas = run(["brew", "leaves"]).decode().splitlines()
     casks = run(["brew", "list", "--cask", "-1"]).decode().splitlines()
     result = {"formula": sorted(x for x in formulas if NAME.fullmatch(x)),
@@ -19,6 +19,8 @@ def inventory(home):
         root = home_path(home, folder)
         result[name] = sorted(str(p.relative_to(root)) for p in root.glob(pattern)
                               if p.is_dir() and all(NAME.fullmatch(v) for v in p.relative_to(root).parts))
+    if preview:
+        return result
     path = home_path(home, INVENTORY)
     require(not path.is_symlink(), "软件清单不能是链接")
     atomic(path, pack(result))

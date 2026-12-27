@@ -142,7 +142,7 @@ def walk_failed(exc):
     raise exc
 
 
-def scan(home, selected):
+def paths(home, selected):
     names = []
     for key in sorted(selected):
         require(valid_selection(key), "无效同步范围")
@@ -171,7 +171,11 @@ def scan(home, selected):
                     path = Path(folder) / file
                     if allowed_text(str(path.relative_to(p))):
                         names.append(str(path.relative_to(home)))
-    items = {n: read_item(home, n) for n in sorted(names)}
+    return sorted(n for n in names if os.path.lexists(home_path(home, n)))
+
+
+def scan(home, selected):
+    items = {n: read_item(home, n) for n in paths(home, selected)}
     items = {k: v for k, v in items.items() if v is not None}
     validate(home, items)
     return items

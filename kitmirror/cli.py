@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from . import VERSION
+from .catalog import paths
 from .common import Problem, exclusive, require, state_root
 from .engine import Engine
 from .tools import inventory, packages
@@ -15,11 +16,12 @@ def parser():
     p = argparse.ArgumentParser(prog="kitmirror")
     p.add_argument("--version", action="version", version="KitMirror " + VERSION)
     cmds = p.add_subparsers(dest="command", required=True)
-    for action in ("identity", "status", "catalog", "plan", "pull", "preview", "inventory", "packages"):
+    for action in ("identity", "status", "catalog", "plan", "pull", "preview", "inventory", "inventory-preview", "packages"):
         cmds.add_parser(action)
     connect = cmds.add_parser("init")
     connect.add_argument("repo", help="GitHub owner/private-repository")
     connect.add_argument("--owner", help="public pairing card from the first Mac")
+    cmds.add_parser("inspect").add_argument("groups", nargs="*")
     cmds.add_parser("select").add_argument("groups", nargs="*")
     cmds.add_parser("interval").add_argument("minutes", type=int)
     cmds.add_parser("events").add_argument("mode", choices=["on", "off"])
@@ -44,8 +46,10 @@ def dispatch(e, a):
         return e.status() if c == "status" else e.status()["catalog"]
     if c == "init":
         return e.init(a.repo, a.owner)
-    if c == "inventory":
-        return inventory(e.home)
+    if c == "inspect":
+        return {"paths": paths(e.home, a.groups)}
+    if c in ("inventory", "inventory-preview"):
+        return inventory(e.home, preview=c == "inventory-preview")
     if c == "packages":
         return packages(e.home)
     if c == "install":

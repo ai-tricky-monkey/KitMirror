@@ -63,6 +63,11 @@ struct Snapshot: Codable {
     var outgoing: [Change] { pending.filter { ["upload","removed_local"].contains($0.state) } }
 }
 
+struct LocalFiles: Codable, Identifiable {
+    let paths: [String]
+    var id: String { "local" }
+}
+
 struct Review: Codable, Identifiable {
     let review: String
     let remote: String
@@ -113,6 +118,8 @@ enum Command {
     @Published var banner = ""
     @Published var card = ""
     @Published var review: Review?
+    @Published var localFiles: LocalFiles?
+    @Published var liveInventory = false
     @Published var loaded = false
     private var lastCheck = Date()
     private var lastNotice = ""
@@ -176,10 +183,14 @@ enum Command {
                 }
                 if let code = reply.card { card = code }
                 else if first == "preview" { review = try decoder.decode(Review.self, from: data) }
-                else if first == "packages" {
+                else if first == "inspect" {
+                    localFiles = try decoder.decode(LocalFiles.self, from: data)
+                } else if first == "packages" || first == "inventory-preview" {
+                    liveInventory = first == "inventory-preview"
                     packages = try decoder.decode([String:[String]].self, from: data)
                 } else if first == "restore" || first == "inventory" || first == "install" {
                     if first == "inventory" {
+                        liveInventory = false
                         let list = try await Task.detached { try Command.run(["packages"]) }.value
                         packages = try decoder.decode([String:[String]].self, from: list)
                     }
@@ -187,7 +198,7 @@ enum Command {
                     snapshot = try decoder.decode(Snapshot.self, from: latest)
                 } else {
                     snapshot = try decoder.decode(Snapshot.self, from: data)
-                    if !loaded || ["init", "select", "resolve"].contains(first) {
+                    if !loaded || ["select", "resolve"].contains(first) {
                         selection = Set(snapshot.selected)
                     }
                     if first == "pull" { lastCheck = Date() }

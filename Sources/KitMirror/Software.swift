@@ -19,7 +19,8 @@ struct Software: View {
             Text("生成本机清单后，在同步范围中选择「软件清单」。插件缓存只能说明曾下载，不能说明已启用。")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("读取已有清单") { model.run(["packages"]) }.buttonStyle(.borderedProminent)
+                Button("本机预览") { model.run(["inventory-preview"], success: "仅在内存中展示名称，未保存或上传") }.buttonStyle(.borderedProminent)
+                Button("读取清单") { model.run(["packages"]) }
                 Button("重新盘点本机") {
                     confirm("覆盖本机软件清单，不会上传。", ["inventory"])
                 }
@@ -38,7 +39,7 @@ struct Software: View {
                                 HStack {
                                     Text(name).textSelection(.enabled)
                                     Spacer()
-                                    if kind != "gemini" {
+                                    if kind != "gemini" && !model.liveInventory {
                                         Button("安装") {
                                             confirm("安装 \(kind) 中的 \(name)？请确认软件来源可信，安装脚本可在本机执行。",
                                                     ["install", kind, name])

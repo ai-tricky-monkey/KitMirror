@@ -57,6 +57,8 @@ struct ScopeView: View {
             HStack {
                 Text("已选 \(model.selection.count) 项").foregroundStyle(.secondary)
                 Spacer()
+                Button("预览本机文件") { model.run(["inspect"] + model.selection.sorted()) }
+                    .disabled(model.selection.isEmpty)
                 if model.snapshot.configured {
                     Button("取消更改") { model.selection = Set(model.snapshot.selected) }.disabled(!model.dirty)
                     Button("保存范围") {
@@ -66,6 +68,16 @@ struct ScopeView: View {
                     Button("先连接仓库") { model.section = "设备与设置" }
                 }
             }.controlSize(.large)
+        }.sheet(item: $model.localFiles) { files in
+            VStack(alignment: .leading, spacing: 14) {
+                Text("本机预览 · " + String(files.paths.count) + " 个文件或链接").font(.title2.bold())
+                Text("仅查看相对路径，未读取文件内容或访问网络。软件名称可在「软件清单」中预览。")
+                    .foregroundStyle(.secondary)
+                List(files.paths, id: \.self) { name in
+                    Text(name).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                }
+                Button("完成") { model.localFiles = nil }.keyboardShortcut(.defaultAction)
+            }.padding(22).frame(width: 640, height: 470)
         }
     }
 }

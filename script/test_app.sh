@@ -7,6 +7,13 @@ tmp="$(mktemp -d)"
 mkdir -p "$tmp/.agents/skills/demo"
 echo '# Example' > "$tmp/.agents/skills/demo/SKILL.md"
 HOME="$tmp" "$app/Contents/Resources/script/kitmirror" status | python3 -c 'import sys,json; d=json.load(sys.stdin);assert not d["configured"] and any(x["id"]=="skill:demo" for x in d["catalog"])'
+HOME="$tmp" CODEX_HOME="$tmp/.codex" ./script/install.sh "$app"
+HOME="$tmp" "$tmp/.local/bin/kitmirror" --version
+test -s "$tmp/.codex/skills/kitmirror/SKILL.md"
+if HOME="$tmp" CODEX_HOME="$tmp/.codex" ./script/install.sh "$app"; then
+    echo "Refused to overwrite existing install expected" >&2
+    exit 1
+fi
 open -n -W --env "HOME=$tmp" "$app" --args --kitmirror-smoke
 test -s "$tmp/KitMirror-preview.png"
 cp "$tmp/KitMirror-preview.png" dist/preview.png
