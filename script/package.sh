@@ -13,6 +13,19 @@ for cpu in arm64 x86_64; do
     cp "$binary" "$stage/KitMirror-$cpu"
 done
 lipo -create "$stage/KitMirror-arm64" "$stage/KitMirror-x86_64" -output "$out/MacOS/KitMirror"
+# Swift release objects can retain absolute source and object paths in Mach-O
+# debug entries. Remove them before signing, then check both slices together.
+xcrun strip -S "$out/MacOS/KitMirror"
+python3 - "$out/MacOS/KitMirror" <<'PY'
+import os
+from pathlib import Path
+import sys
+
+binary = Path(sys.argv[1]).read_bytes()
+roots = {Path.cwd(), Path.home(), Path.cwd().resolve(), Path.home().resolve()}
+if any(p != Path("/") and os.fsencode(str(p) + "/") in binary for p in roots):
+    sys.exit("Local build path found in the release executable")
+PY
 swift script/Icon.swift "$stage/Icon.iconset"
 iconutil -c icns -o "$out/Resources/Icon.icns" "$stage/Icon.iconset"
 cp kitmirror/*.py "$out/Resources/kitmirror/"

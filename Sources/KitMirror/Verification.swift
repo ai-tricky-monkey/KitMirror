@@ -1,5 +1,37 @@
 import SwiftUI
 
+private struct TransferSummary: View {
+    let applications: [AppVersion]
+    let checks: [FileCheck]
+    let direction: Direction
+    let preview: Bool
+
+    var body: some View {
+        let files = checks.filter { $0.group != "tools" }
+        let total = files.reduce(0) { $0 + $1.total }
+        let matched = files.reduce(0) { $0 + $1.matched }
+        let excluded = files.reduce(0) { $0 + $1.excluded }
+        let missing = applications.filter { $0.state == "missing" }.count
+        let upgrade = applications.filter { $0.state == "upgrade" }.count
+        let equal = applications.filter { $0.state == "equal" }.count
+        let unavailable = files.filter { $0.total == 0 || $0.missing > 0 }.count
+        HStack(spacing: 16) {
+            if !files.isEmpty {
+                Label(preview ? "选中 \(total) 个文件" : "配置与 Skill  \(matched)/\(total) 一致", systemImage: "doc.on.doc")
+                if excluded > 0 { Text("\(excluded) 个文件未选").foregroundStyle(.secondary) }
+                if unavailable > 0 { Text("\(unavailable) 组缺失").foregroundStyle(.orange) }
+            }
+            if direction == .download {
+                if missing > 0 { Text("\(missing) 项待安装").foregroundStyle(.orange) }
+                if upgrade > 0 { Text("\(upgrade) 项待升级").foregroundStyle(.orange) }
+                if equal > 0 { Text("\(equal) 项版本一致").foregroundStyle(mintInk) }
+            } else if !applications.isEmpty {
+                Text("核对 \(applications.count) 项软件版本")
+            }
+        }.font(.callout.weight(.medium).monospacedDigit()).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct VersionRow: View {
     let item: AppVersion
     let direction: Direction
@@ -13,14 +45,20 @@ private struct VersionRow: View {
                 Text(item.title).fontWeight(.medium)
                 Text("本机 \(item.local.isEmpty ? "缺失" : item.local)   ·   云端 \(item.remote.isEmpty ? "未记录" : item.remote)")
                     .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                if !item.identity.isEmpty {
+                if !item.identity.isEmpty && (direction == .download || item.account != "manual") {
                     Text(item.identity).font(.callout)
                         .foregroundStyle(item.account == "match" ? mintInk : Color.secondary)
                 }
             }
             Spacer()
             if direction == .upload {
-                Text(item.local.isEmpty ? "本机缺失" : "上传 \(item.local)").foregroundStyle(accent)
+                if item.local.isEmpty || item.local == "unknown" {
+                    Text(item.local.isEmpty ? "本机缺失" : "版本待核对").foregroundStyle(.orange)
+                } else if offerInstall {
+                    Text(item.result).foregroundStyle(item.state == "equal" ? mintInk : Color.orange)
+                } else {
+                    Text("上传 \(item.local)").foregroundStyle(accent)
+                }
             } else {
                 Text(item.result).foregroundStyle(item.state == "equal" ? mintInk : Color.orange)
                 if offerInstall && item.installable {
@@ -96,11 +134,16 @@ struct ReviewSheet: View {
     @EnvironmentObject private var model: Model
     let review: Review
     private var up: Bool { model.reviewDirection == .upload }
+    private var deletions: Int { review.rows.filter { $0.state == "removed_local" }.count }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(up ? "上传预览" : "下载预览").font(.title.bold())
             Text("\(review.remote)   ·   \(review.rows.count) 个文件或软件变更   ·   \(review.devices.count) 台授权设备")
                 .foregroundStyle(.secondary)
+            TransferSummary(applications: review.applications, checks: review.checks, direction: model.reviewDirection, preview: true)
+            if up && deletions > 0 {
+                Label("确认上传将从云端快照移除 \(deletions) 个本机已删除的文件。", systemImage: "trash").foregroundStyle(.orange)
+            }
             if review.groups.contains("accounts") || review.checks.contains(where: { $0.group == "accounts" }) {
                 Label("范围包含账号配置。所有已配对设备可解密整个快照。", systemImage: "key.fill").foregroundStyle(.orange)
             }
@@ -111,18 +154,21 @@ struct ReviewSheet: View {
                 Label("所选配置有缺失，展开下方项目查看。仅同步可用内容，核验将保留提示。", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
-            List {
-                if !review.applications.isEmpty {
-                    Section("软件与版本") {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 9) {
+                    if !review.applications.isEmpty {
+                        Text("软件与版本").font(.headline)
                         ForEach(review.applications) { item in
                             VersionRow(item: item, direction: model.reviewDirection, offerInstall: false)
+                            Divider()
                         }
                     }
-                }
-                Section("配置和 Skill") {
-                    ForEach(review.checks) { check in CheckRow(check: check, isPreview: true, direction: model.reviewDirection) }
-                }
-                Section("本次变更") {
+                    Text("配置和 Skill").font(.headline).padding(.top, 4)
+                    ForEach(review.checks) { check in
+                        CheckRow(check: check, isPreview: true, direction: model.reviewDirection)
+                        Divider()
+                    }
+                    Text("本次变更").font(.headline).padding(.top, 4)
                     if review.rows.isEmpty {
                         Text(up ? "仅软件版本或账号核对摘要发生变化。" : "没有待写入的文件。仍可核验本机安装和登录状态。")
                     }
@@ -132,8 +178,9 @@ struct ReviewSheet: View {
                             Text(readablePath(row.path)).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                         }
                     }
-                }
-            }
+                }.padding(16)
+            }.defaultScrollAnchor(.top)
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
             Text(up ? "只上传加密快照。预览后范围、设备或内容变化时将停止上传。"
                  : "先备份，再写入无冲突配置。软件安装和登录需单独确认，完成后会逐项核验。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -146,7 +193,7 @@ struct ReviewSheet: View {
                     model.run([up ? "push" : "pull", "--confirm", review.review], success: up ? "上传并核验完成" : "下载并核验完成")
                 }.buttonStyle(.borderedProminent)
             }
-        }.padding(24).frame(width: 760, height: 580)
+        }.padding(24).frame(width: 760, height: 600).background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
@@ -170,6 +217,7 @@ struct VerificationView: View {
                             Label(report.direction.title + (report.complete ? "已核验" : "仍有待核对项"),
                                   systemImage: report.complete ? "checkmark.icloud.fill" : "exclamationmark.icloud")
                                 .font(.title2.bold()).foregroundStyle(report.complete ? mintInk : Color.orange)
+                            TransferSummary(applications: report.applications, checks: report.checks, direction: report.direction, preview: false)
                             Text("已核对快照 \(report.revision) · 仅代表本次检查。").foregroundStyle(.secondary)
                             if report.direction == .download {
                                 Text("版本缺失或登录待检查时，请完成安装、在应用里验证账号后重新核验。没有登录查询接口的应用保留人工核对提示。")
@@ -183,8 +231,9 @@ struct VerificationView: View {
                                     VersionRow(item: item, direction: report.direction, offerInstall: true)
                                     Divider()
                                 }
-                                Button("查看下载的软件清单") { model.section = "软件清单"; model.run(["packages"]) }
-                                    .disabled(!model.snapshot.remote_files.contains(".config/kitmirror/tools.json"))
+                                if report.direction == .download && model.snapshot.remote_files.contains(".config/kitmirror/tools.json") {
+                                    Button("查看下载的软件清单") { model.section = "软件清单"; model.run(["packages"]) }
+                                }
                             }
                         }
                         Panel {
