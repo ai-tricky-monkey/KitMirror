@@ -18,13 +18,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: brew install age
+      - run: brew list age >/dev/null 2>&1 || brew install age
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
       - run: python3 -m unittest discover -s tests -v
       - run: ./script/package.sh
       - run: ./script/test_app.sh
+        timeout-minutes: 3
       - uses: actions/upload-artifact@v4
         with:
           name: KitMirror-macOS
-          path: dist/KitMirror-macOS.zip
+          path: |
+            dist/KitMirror-macOS.zip
+            dist/preview.png
