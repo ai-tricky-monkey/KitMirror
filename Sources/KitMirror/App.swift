@@ -93,7 +93,13 @@ private struct SmokeTransfer: Decodable {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     guard let sheet = view.window?.sheets.first?.contentView else { exit(6) }
                     saveView(sheet, at: home, name: "download")
-                    NSApp.terminate(nil)
+                    // Close the modal window before asking AppKit to terminate.
+                    model.review = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        guard view.window?.sheets.isEmpty == true else { exit(7) }
+                        saveView(view, at: home, name: "dismissed")
+                        NSApp.terminate(nil)
+                    }
                 }
             }
         }

@@ -33,11 +33,20 @@ if HOME="$tmp" CODEX_HOME="$tmp/.codex" ./script/install.sh --upgrade "$app"; th
     exit 1
 fi
 grep -q 'local edit' "$tmp/.codex/skills/kitmirror/SKILL.md"
+echo "Preparing isolated two-device verification and download review"
 PYTHONPATH="$app/Contents/Resources" python3 -B tests/ui_fixture.py "$tmp/KitMirror-demo.json"
-open -n -W --env "HOME=$tmp" "$app" --args --kitmirror-smoke
-test -s "$tmp/KitMirror-preview.png"
-for name in preview skills scope setup upload download verification; do
+echo "Launching signed bundle for UI checks"
+open -n -W --env "HOME=$tmp" "$app" --args --kitmirror-smoke &
+launch=$!
+for name in preview scope skills setup upload verification download dismissed; do
+  for attempt in {1..20}; do
+    if [[ -s "$tmp/KitMirror-$name.png" ]] || ! kill -0 "$launch" 2>/dev/null; then break; fi
+    sleep 1
+  done
+  echo "Checking $name view"
   test -s "$tmp/KitMirror-$name.png"
   cp "$tmp/KitMirror-$name.png" "dist/$name.png"
 done
+echo "Waiting for preview dismissal and application shutdown"
+wait "$launch"
 sips -g pixelWidth -g pixelHeight dist/preview.png

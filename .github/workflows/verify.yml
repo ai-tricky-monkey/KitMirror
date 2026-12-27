@@ -40,6 +40,13 @@ jobs:
       - run: ./script/package.sh
       - run: ./script/test_app.sh
         timeout-minutes: 3
+      - name: Keep completed demo views if a later UI check fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: KitMirror-demo-diagnostics
+          path: dist/*.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: KitMirror-macOS
