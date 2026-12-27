@@ -138,6 +138,10 @@ def validate(home, files):
                 "同一路径不能同时是文件和目录")
 
 
+def walk_failed(exc):
+    raise exc
+
+
 def scan(home, selected):
     names = []
     for key in sorted(selected):
@@ -160,7 +164,7 @@ def scan(home, selected):
                 continue
             if not p.is_dir():
                 continue
-            for folder, dirs, files in os.walk(p, onerror=lambda e: (_ for _ in ()).throw(e)):
+            for folder, dirs, files in os.walk(p, onerror=walk_failed):
                 dirs[:] = [d for d in dirs if not d.startswith(".") and d.casefold() not in EXCLUDES
                            and not (Path(folder) / d).is_symlink()]
                 for file in files:

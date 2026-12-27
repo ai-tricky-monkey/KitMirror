@@ -86,7 +86,8 @@ enum Command {
         p.executableURL = tool
         p.arguments = args
         var env = ProcessInfo.processInfo.environment
-        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        let home = env["HOME"] ?? NSHomeDirectory()
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + home + "/.local/bin:" + home + "/.agents/bin"
         p.environment = env
         let output = Pipe()
         p.standardOutput = output
@@ -104,6 +105,7 @@ enum Command {
 
 @MainActor final class Model: ObservableObject {
     @Published var snapshot = Snapshot()
+    @Published var packages: [String: [String]] = [:]
     @Published var selection: Set<String> = []
     @Published var section = "概览"
     @Published var busy = false
@@ -174,7 +176,13 @@ enum Command {
                 }
                 if let code = reply.card { card = code }
                 else if first == "preview" { review = try decoder.decode(Review.self, from: data) }
-                else if first == "restore" || first == "inventory" {
+                else if first == "packages" {
+                    packages = try decoder.decode([String:[String]].self, from: data)
+                } else if first == "restore" || first == "inventory" || first == "install" {
+                    if first == "inventory" {
+                        let list = try await Task.detached { try Command.run(["packages"]) }.value
+                        packages = try decoder.decode([String:[String]].self, from: list)
+                    }
                     let latest = try await Task.detached { try Command.run(["status"]) }.value
                     snapshot = try decoder.decode(Snapshot.self, from: latest)
                 } else {

@@ -31,7 +31,7 @@ def parser():
     resolve.add_argument("choice", choices=["cloud", "local", "skip", "exclude", "delete"])
     cmds.add_parser("restore").add_argument("--confirm", required=True, choices=["last"])
     add = cmds.add_parser("install")
-    add.add_argument("kind", choices=["formula", "cask"])
+    add.add_argument("kind", choices=["formula", "cask", "codex", "claude"])
     add.add_argument("name")
     return p
 

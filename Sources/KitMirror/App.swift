@@ -83,7 +83,7 @@ struct Panel<Contents: View>: View {
 struct Dashboard: View {
     @EnvironmentObject private var model: Model
     private let tabs = [("概览","square.grid.2x2"), ("同步范围","checklist"),
-                        ("消息中心","tray"), ("活动记录","clock.arrow.circlepath"),
+                        ("软件清单","shippingbox"), ("消息中心","tray"), ("活动记录","clock.arrow.circlepath"),
                         ("设备与设置","slider.horizontal.3")]
     var body: some View {
         HStack(spacing: 0) {
@@ -146,6 +146,7 @@ struct Dashboard: View {
                     switch model.section {
                     case "同步范围": ScopeView()
                     case "设备与设置": ScrollView { SettingsView() }
+                    case "软件清单": Software()
                     case "消息中心": Inbox()
                     case "活动记录": ActivityView()
                     default: ScrollView { Overview() }

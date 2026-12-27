@@ -12,15 +12,18 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y age openssh-client
       - run: python3 -m unittest discover -s tests -v
   mac:
-    if: contains(github.event.head_commit.message, '[mac]') || github.event_name == 'workflow_dispatch'
     runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: brew list age >/dev/null 2>&1 || brew install age
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
+      - name: Install pinned age for the Intel runner
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-darwin-amd64.tar.gz -o age.tar.gz
+          echo '1e85787809b37cd1917f67029f47f47ee9c9940545beb1f60e08ee5feac3fade  age.tar.gz' | shasum -a 256 -c -
+          tar -xzf age.tar.gz
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
       - run: python3 -m unittest discover -s tests -v
       - run: ./script/package.sh
       - run: ./script/test_app.sh

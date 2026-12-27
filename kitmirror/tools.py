@@ -1,7 +1,6 @@
 """Portable software inventories. Only reviewed Homebrew names are executable."""
 import json
 import re
-from pathlib import Path
 
 from .common import atomic, home_path, pack, read_json, require, run
 
@@ -31,8 +30,16 @@ def packages(home, kind=None, name=None):
     require(path.is_file() and not path.is_symlink(), "请先生成或拉取软件清单")
     desired = read_json(path)
     if kind:
-        require(kind in ("formula", "cask") and NAME.fullmatch(name) and name in desired[kind],
-                "仅能安装清单里指定的 Homebrew 公式或应用")
-        run(["brew", "install", "--" + kind, name], timeout=900)
+        require(kind in ("formula", "cask", "codex", "claude") and isinstance(desired.get(kind), list)
+                and name in desired[kind], "只能安装清单中的软件")
+        if kind in ("formula", "cask"):
+            require(NAME.fullmatch(name), "软件名称不符合要求")
+            cmd = ["brew", "install", "--" + kind, name]
+        else:
+            parts = name.split("/")
+            require(len(parts) == 2 and all(NAME.fullmatch(p) and "@" not in p for p in parts),
+                    "只接受已配置市场中的插件名")
+            cmd = [kind, "plugin", "add" if kind == "codex" else "install", parts[1] + "@" + parts[0]]
+        run(cmd, timeout=900, reason="安装未完成，请检查 CLI、插件市场与授权设置")
         return {"installed": name}
     return desired
