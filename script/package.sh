@@ -2,21 +2,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p dist
-stage=$(mktemp -d "$PWD/.build-kitmirror.XXXXXXXX")
-app="$stage/KitMirror.app"
+stage=$(mktemp -d "$PWD/.build-peacerelay.XXXXXXXX")
+app="$stage/PeaceRelay.app"
 out="$app/Contents"
 mkdir -p "$out/MacOS" "$out/Resources/"{kitmirror,script,skill} "$stage/Icon.iconset"
 for cpu in arm64 x86_64; do
     triple="$cpu-apple-macosx14.0"
     swift build -j 2 -c release --triple "$triple"
-    binary="$(swift build -c release --triple "$triple" --show-bin-path)/KitMirror"
-    cp "$binary" "$stage/KitMirror-$cpu"
+    binary="$(swift build -c release --triple "$triple" --show-bin-path)/PeaceRelay"
+    cp "$binary" "$stage/PeaceRelay-$cpu"
 done
-lipo -create "$stage/KitMirror-arm64" "$stage/KitMirror-x86_64" -output "$out/MacOS/KitMirror"
+lipo -create "$stage/PeaceRelay-arm64" "$stage/PeaceRelay-x86_64" -output "$out/MacOS/PeaceRelay"
 # Swift release objects can retain absolute source and object paths in Mach-O
 # debug entries. Remove them before signing, then check both slices together.
-xcrun strip -S "$out/MacOS/KitMirror"
-python3 - "$out/MacOS/KitMirror" <<'PY'
+xcrun strip -S "$out/MacOS/PeaceRelay"
+python3 - "$out/MacOS/PeaceRelay" <<'PY'
 import os
 from pathlib import Path
 import sys
@@ -29,18 +29,19 @@ PY
 swift script/Icon.swift "$stage/Icon.iconset"
 iconutil -c icns -o "$out/Resources/Icon.icns" "$stage/Icon.iconset"
 cp kitmirror/*.py "$out/Resources/kitmirror/"
-cp script/kitmirror "$out/Resources/script/"
-if [[ -f skill/kitmirror/SKILL.md ]]; then cp skill/kitmirror/SKILL.md "$out/Resources/skill/"; fi
+cp script/peacerelay "$out/Resources/script/"
+if [[ -f skill/peacerelay/SKILL.md ]]; then cp skill/peacerelay/SKILL.md "$out/Resources/skill/"; fi
 cat > "$out/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>io.kitmirror.desktop</string>
-<key>CFBundleName</key><string>KitMirror</string>
-<key>CFBundleExecutable</key><string>KitMirror</string>
+<key>CFBundleDisplayName</key><string>PeaceRelay</string>
+<key>CFBundleName</key><string>PeaceRelay</string>
+<key>CFBundleExecutable</key><string>PeaceRelay</string>
 <key>CFBundleIconFile</key><string>Icon</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -49,14 +50,14 @@ cat > "$out/Info.plist" <<'PLIST'
 PLIST
 codesign --force --sign - "$app"
 codesign --verify --strict --deep "$app"
-if [[ -e dist/KitMirror.app ]]; then mv dist/KitMirror.app "$stage/previous.app"; fi
+if [[ -e dist/PeaceRelay.app ]]; then mv dist/PeaceRelay.app "$stage/previous.app"; fi
 mv "$app" dist/
-mkdir -p "$stage/KitMirror/script"
-ditto dist/KitMirror.app "$stage/KitMirror/KitMirror.app"
-cp script/install.sh "$stage/KitMirror/script/"
-cp README.md "$stage/KitMirror/"
-cp script/Install.command "$stage/KitMirror/"
-ditto --norsrc --noextattr --noacl -c -k --keepParent "$stage/KitMirror" "$stage/KitMirror-macOS.zip"
-mv "$stage/KitMirror-macOS.zip" dist/
-lipo -archs dist/KitMirror.app/Contents/MacOS/KitMirror
-dist/KitMirror.app/Contents/Resources/script/kitmirror --version
+mkdir -p "$stage/PeaceRelay/script"
+ditto dist/PeaceRelay.app "$stage/PeaceRelay/PeaceRelay.app"
+cp script/install.sh "$stage/PeaceRelay/script/"
+cp README.md "$stage/PeaceRelay/"
+cp script/Install.command "$stage/PeaceRelay/"
+ditto --norsrc --noextattr --noacl -c -k --keepParent "$stage/PeaceRelay" "$stage/PeaceRelay-macOS.zip"
+mv "$stage/PeaceRelay-macOS.zip" dist/
+lipo -archs dist/PeaceRelay.app/Contents/MacOS/PeaceRelay
+dist/PeaceRelay.app/Contents/Resources/script/peacerelay --version

@@ -44,7 +44,7 @@ class Keys:
         if not self.age.exists() and not self.signer.exists():
             require(not (root / "state.json").exists(), "设备密钥丢失，请从备份恢复或重新配对")
             run(["age-keygen", "-pq", "-o", self.age], reason="请安装 age 1.3 或以上版本")
-            run(["ssh-keygen", "-q", "-t", "ed25519", "-C", "kitmirror", "-N", "", "-f", self.signer])
+            run(["ssh-keygen", "-q", "-t", "ed25519", "-C", "PeaceRelay", "-N", "", "-f", self.signer])
         for p in (self.age, self.signer):
             require(p.is_file() and not p.is_symlink() and not p.stat().st_mode & 0o077,
                     "设备密钥缺失或权限过宽")
@@ -92,8 +92,8 @@ class Vault:
         self.remote = cfg["remote"]
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self.env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-                        GIT_AUTHOR_NAME="KitMirror", GIT_COMMITTER_NAME="KitMirror",
-                        GIT_AUTHOR_EMAIL="device@kitmirror.invalid", GIT_COMMITTER_EMAIL="device@kitmirror.invalid")
+                        GIT_AUTHOR_NAME="PeaceRelay", GIT_COMMITTER_NAME="PeaceRelay",
+                        GIT_AUTHOR_EMAIL="device@peacerelay.invalid", GIT_COMMITTER_EMAIL="device@peacerelay.invalid")
         if cfg.get("offline"):
             require(Path(self.remote).is_absolute() and Path(self.remote).is_dir(), "测试仓库不存在")
         else:

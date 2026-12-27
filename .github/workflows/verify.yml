@@ -1,4 +1,4 @@
-name: Verify KitMirror
+name: Verify PeaceRelay
 on: [push, workflow_dispatch]
 permissions:
   contents: read
@@ -18,9 +18,9 @@ jobs:
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
       - run: python3 -m unittest discover -s tests -v
       - name: Validate encrypted UI fixtures before packaging
-        run: PYTHONPATH="$GITHUB_WORKSPACE" python3 -B tests/ui_fixture.py "$RUNNER_TEMP/KitMirror-demo.json"
+        run: PYTHONPATH="$GITHUB_WORKSPACE" python3 -B tests/ui_fixture.py "$RUNNER_TEMP/PeaceRelay-demo.json"
   mac:
-    runs-on: ${{ vars.KITMIRROR_RUNNER || 'macos-26' }}
+    runs-on: ${{ vars.PEACERELAY_RUNNER || vars.KITMIRROR_RUNNER || 'macos-26' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,6 +39,7 @@ jobs:
           tar -xzf age.tar.gz
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
       - run: python3 -m unittest discover -s tests -v
+      - run: swift test -j 2
       - run: ./script/package.sh
       - run: ./script/test_app.sh
         timeout-minutes: 3
@@ -46,12 +47,12 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: KitMirror-demo-diagnostics
+          name: PeaceRelay-demo-diagnostics
           path: dist/*.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: KitMirror-macOS
+          name: PeaceRelay-macOS
           path: |
-            dist/KitMirror-macOS.zip
+            dist/PeaceRelay-macOS.zip
             dist/*.png

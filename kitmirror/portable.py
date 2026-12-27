@@ -11,7 +11,7 @@ APPEARANCE = {"theme_mode", "preset_light", "preset_dark", "surface_texture", "u
 # Only simple values from documented portable preferences survive projection.
 PEACE_KEYS = {"appearance": APPEARANCE, "identity": {"language", "locale"}}
 CONFIG = re.compile(r"^\.config/([a-zA-Z0-9][a-zA-Z0-9._+-]{0,68})/(?:config|settings)\.(?:json|toml|conf|ya?ml|ini)$")
-EXCLUDED = {"kitmirror", "gh", "glab", "gcloud", "aws", "azure", "aliyun", "rclone", "ssh",
+EXCLUDED = {"kitmirror", "peacerelay", "gh", "glab", "gcloud", "aws", "azure", "aliyun", "rclone", "ssh",
             "keyrings", "docker", "git", "kube", "peaceclaude", "pass", "op", "1password", "vault"}
 BUNDLE_GROUPS = {"claude": "claude", "claude-code": "claude", "codex": "codex",
                  "codex-app": "codex", "gemini-cli": "gemini", "peaceclaude": "peaceclaude"}

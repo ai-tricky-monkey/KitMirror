@@ -2,7 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "KitMirror",
+    name: "PeaceRelay",
     platforms: [.macOS(.v14)],
-    targets: [.executableTarget(name: "KitMirror")]
+    targets: [
+        .executableTarget(name: "PeaceRelay"),
+        .testTarget(name: "PeaceRelayTests", dependencies: ["PeaceRelay"], path: "SwiftTests")
+    ]
 )

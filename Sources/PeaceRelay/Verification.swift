@@ -234,7 +234,7 @@ struct VerificationView: View {
                                     Divider()
                                 }
                                 if report.direction == .download && model.snapshot.remote_files.contains(".config/kitmirror/tools.json") {
-                                    Button("查看下载的软件清单") { model.section = "软件清单"; model.run(["packages"]) }
+                                    Button("查看下载的软件清单") { model.section = "软件管理"; model.run(["packages"]) }
                                 }
                             }
                         }

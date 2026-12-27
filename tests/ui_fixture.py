@@ -51,7 +51,7 @@ def fixture(folder):
         assert all((dest / p).exists() for p in files if not p.endswith("CLAUDE.md"))
         state = b.status()
         for data in (original, state, plan):
-            data["remote"] = "example/KitMirror-vault"
+            data["remote"] = "example/PeaceRelay-vault"
         return dict(original=original, state=state, uploaded=uploaded, plan=plan, result=result)
 
 

@@ -1,4 +1,4 @@
-"""KitMirror CLI and local JSON interface used by the native client."""
+"""PeaceRelay CLI and local JSON interface used by the native client."""
 import argparse
 import json
 import os
@@ -14,18 +14,20 @@ from . import VERSION
 from .catalog import paths
 from .common import Problem, exclusive, require, state_root
 from .engine import Engine
-from .tools import inventory, packages
+from .tools import inventory, packages, preview_stages
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="kitmirror")
-    p.add_argument("--version", action="version", version="KitMirror " + VERSION)
+    p = argparse.ArgumentParser(prog="peacerelay")
+    p.add_argument("--version", action="version", version="PeaceRelay " + VERSION)
     cmds = p.add_subparsers(dest="command", required=True)
     for action in ("identity", "status", "catalog", "plan", "download-preview", "preview", "inventory", "packages"):
         cmds.add_parser(action)
     inspect_software = cmds.add_parser("inventory-preview", help="仅在本机预览软件与插件，不保存")
-    inspect_software.add_argument("--versions", action="store_true", help="同时读取已适配的桌面应用与 CLI 版本")
-    cmds.add_parser("login", help="通过 GitHub CLI 在浏览器中登录 KitMirror")
+    preview_mode = inspect_software.add_mutually_exclusive_group()
+    preview_mode.add_argument("--versions", action="store_true", help="同时读取已适配的桌面应用与 CLI 版本")
+    preview_mode.add_argument("--stream", action="store_true", help="按来源逐行输出本机软件和版本，只读且不占用同步锁")
+    cmds.add_parser("login", help="通过 GitHub CLI 在浏览器中登录 PeaceRelay")
     show = cmds.add_parser("review-file", help="仅在本机按需查看脱敏正文")
     show.add_argument("path")
     show.add_argument("--remote", action="store_true")
@@ -149,6 +151,10 @@ def main():
     args = parser().parse_args()
     try:
         home = Path.home().resolve()
+        if args.command == "inventory-preview" and args.stream:
+            for stage in preview_stages(home):
+                print(json.dumps(stage, ensure_ascii=False), flush=True)
+            return
         root = state_root(home)
         with exclusive(root):
             out = dispatch(Engine(home, root), args)

@@ -1,2 +1,2 @@
-"""KitMirror portable configuration engine."""
-VERSION = "0.2.0"
+"""PeaceRelay portable configuration engine."""
+VERSION = "0.3.0"

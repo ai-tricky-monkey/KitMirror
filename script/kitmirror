@@ -1,7 +1,4 @@
 #!/bin/bash
+# Keep the original checkout command available for existing scripts.
 set -euo pipefail
-root="$(cd "$(dirname "$0")/.." && pwd)"
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
-export PYTHONDONTWRITEBYTECODE=1
-cd "$root"
-exec /usr/bin/python3 -I -B -c 'import sys,runpy; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module("kitmirror",run_name="__main__")' "$root" "$@"
+exec "$(dirname "$0")/peacerelay" "$@"

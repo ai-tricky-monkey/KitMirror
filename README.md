@@ -1,23 +1,36 @@
-# KitMirror
+# PeaceRelay
 
 在多台 Mac 之间选择性同步开发环境。菜单栏应用、命令行和 Codex Skill 共用一个引擎。每位用户拥有独立的 GitHub 私有配置仓库。软件仓库只包含代码、测试和使用说明。
 
-**0.2.0 · macOS 14+ · Apple Silicon 和 Intel · 简体中文**
+**0.3.0 · macOS 14+ · Apple Silicon 和 Intel · 简体中文**
+
+[下载 Mac 版](https://github.com/ai-tricky-monkey/PeaceRelay/releases/latest/download/PeaceRelay-macOS.zip) · [查看发布记录](https://github.com/ai-tricky-monkey/PeaceRelay/releases) · [核对同步范围](#同步内容)
 
 ## 从发布包开始
 
-从 [GitHub Releases](https://github.com/ai-tricky-monkey/KitMirror/releases) 下载 `KitMirror-macOS.zip` 和 `SHA256SUMS.txt`，在同一目录用 `shasum -a 256 -c SHA256SUMS.txt` 核对。解压后可打开 `KitMirror.app`，或在解压的 KitMirror 目录用 `./script/install.sh` 安装客户端、命令行与 Codex Skill。也可使用内附的 `Install.command` 交互安装。构建使用临时签名，未做 Apple 公证。请核对下载来源，遵循所在设备的安全管理策略。
+从 [GitHub Releases](https://github.com/ai-tricky-monkey/PeaceRelay/releases) 下载 `PeaceRelay-macOS.zip` 和 `SHA256SUMS.txt`，在同一目录用 `shasum -a 256 -c SHA256SUMS.txt` 核对。解压后可打开 `PeaceRelay.app`，或在解压后的 PeaceRelay 目录用 `./script/install.sh` 安装客户端、命令行与 Codex Skill。也可使用内附的 `Install.command` 交互安装。构建使用临时签名，未做 Apple 公证。请核对下载来源，遵循所在设备的安全管理策略。
 
 需要 Apple 命令行工具、Git、Python 3.9+、OpenSSH、[age 1.3+](https://github.com/FiloSottile/age) 和 [GitHub CLI](https://cli.github.com/)。离线预览和保存只需要 Python。设备设置页可检查常用工具路径，并在确认后用现有 Homebrew 安装缺少的 gh 或 age。若只装了 Apple 命令行工具，请在 Terminal 运行 `python3 --version` 核对版本。构建源代码另需 Swift 5.9 或更高版本。
 
-安装器使用 `~/Applications/KitMirror.app`、`~/.local/bin/kitmirror` 和 `$CODEX_HOME/skills/kitmirror`（未设置时为 `~/.codex/skills/kitmirror`）。退出菜单栏中的旧版后，运行 `./script/install.sh --upgrade`，上一版会在 `~/Library/Application Support/KitMirror/Previous` 下保留。如果检测到自定义 CLI 或 Skill，升级会停止。不要移除 `~/.kitmirror`。旧版单一选择会作为两份范围的初始值，首次使用请分别审查。两台 Mac 请先升级到相同版本，再开始同步。
+安装器使用 `~/Applications/PeaceRelay.app`、`~/.local/bin/peacerelay` 和 `$CODEX_HOME/skills/peacerelay`（未设置时为 `~/.codex/skills/peacerelay`）。退出菜单栏中的旧版后，运行 `./script/install.sh --upgrade`，上一版会在 `~/Library/Application Support/PeaceRelay/Previous` 下保留。如果检测到自定义 CLI 或 Skill，升级会停止。新旧命令 `peacerelay` 和 `kitmirror` 均启动同一版本，原有状态、设备密钥 `~/.kitmirror` 及可移植文件 `~/.config/kitmirror` 原地保留。旧版单一选择会作为两份范围的初始值，首次使用请分别审查。两台 Mac 请先升级到相同版本，再开始同步。
+
+## 选择同步范围
+
+在侧栏直接打开「应用配置」「软件清单」「Skills」或「Profiles」。窗口顶部切换方向，每个方向和分类各自记住本次使用的筛选条件。勾选结果先留在草稿，点「保存范围」后才写入本机。上传和下载分别预览、确认。
+
+| 快捷键 | 操作 |
+| --- | --- |
+| ⌘1 / ⌘2 | 切到上传 / 下载范围 |
+| ⌘F | 选择当前列表的搜索框 |
+| ⌘S | 一起保存两个方向的草稿 |
+| ⇧⌘P / ⌘R | 预览上传 / 下载 |
 
 ## 场景一 · 首台 Mac 上传
 
-1. 在「概览」点「先预览本机」。进入「同步范围 → 上传到云端」，选择应用后展开文件列表。点击「查看内容」可在右侧抽屉审阅文本，常见敏感行会隐藏。账号和 Shell 文件仅显示路径。过滤可能遗漏非标准格式，请在私密环境中审阅。
-2. 在「同步范围 → 软件清单」点「预览本机软件」。可直接查看已适配应用的桌面端与 CLI 版本，展开选择配置文件。选择已适配的 Homebrew 软件会带上相关配置。在草稿中取消该软件会撤销自动勾选，已独立选择或保存的配置会保留。Skills 支持前缀或包含搜索，批量操作只影响当前方向的匹配项。只选中当前已有的项目，新增同前缀项目需重新审阅。
+1. 在「概览」点「先预览本机」。在「应用配置」中选「上传到云端」，展开应用可逐个勾选文件。点击眼睛图标，在预览窗口左侧选择文件、右侧审阅文本，常见敏感行会隐藏。账号和 Shell 文件仅显示路径。过滤可能遗漏非标准格式，请在私密环境中审阅。
+2. 在「同步范围 → 软件清单」点「预览本机软件」。分批读取时可继续勾选、搜索和切换方向。可直接查看已适配应用的桌面端与 CLI 版本，展开选择配置文件。选择已适配的 Homebrew 软件会带上相关配置。在草稿中取消该软件会撤销自动勾选，已独立选择或保存的配置会保留。在「Skills」可按前缀或关键词搜索。比如搜 `mz-` 后点「选中匹配项」，再搜 `bytedance` 并点「取消匹配项」。批量操作只影响当前方向的匹配项。只选中当前已有的项目，新增同前缀项目需重新审阅。
 3. 点击「保存范围」。保存只更新本机选择，未登录也会在重启后保留。未保存时暂停同步。取消勾选不会删除云端或本机文件。
-4. 在「设备与设置」登录 GitHub，或使用本机 GitHub CLI 账号。核对当前账号后选择已有空私库，或点「创建空私库」并确认名称。点「连接空私库」完成设备登记。创建、连接和发布分开执行。
+4. 在「设备与设置」登录 GitHub，或使用本机 GitHub CLI 账号。核对当前账号后，选择已有空私库，或点「新建私库…」后确认创建。默认名称为 `PeaceRelay-vault`，同名的个人私库会优先选中，真实仓库名会在连接前显示。点「连接空私库」完成设备登记。创建、连接和发布分开执行。
 5. 点击「预览上传」，展开每一组核对纳入、未选和缺失的配置，检查软件版本、删除项及设备。确认「加密并上传」后，客户端会重新读取 Git 快照、验证签名、比对配置并显示结果。右上角绿色云朵只代表该方向上一次核验的快照。没有可上传变更时可直接使用「核验结果 → 核验上传」。
 
 ## 场景二 · 在另一台 Mac 恢复
@@ -47,40 +60,41 @@
 
 ### 版本、配置和身份
 
-应用版本查询、账号核对和插件安装会优先使用 `~/.local/bin`、`~/.agents/bin` 和 `~/.nvm/versions/node` 下的命令，再使用系统路径。此顺序只对 KitMirror 启动的相关进程生效。请先核对这些目录中的命令来自可信来源。
+应用版本查询、账号核对和插件安装会优先使用 `~/.local/bin`、`~/.agents/bin` 和 `~/.nvm/versions/node` 下的命令，再使用系统路径。此顺序只对 PeaceRelay 启动的相关进程生效。请先核对这些目录中的命令来自可信来源。
 
 - Claude、Codex、Gemini 和 PeaceClaude 分别适配实际配置路径。桌面端通过应用标识识别，CLI 通过本机版本命令识别。其他 Homebrew 包可识别 `~/.config/<软件名>/` 下命名为 config 或 settings 的 JSON、TOML、YAML、INI、conf 文件。未发现配置时会提示缺失。该规则无法覆盖任意软件的数据库、偏好 plist 和自定义路径。
 - 核验比较可移植配置内容、可执行位和共享 Skill 引用。版本按已记录值精确比较。支持从 npm 在缺失或可安全升级时安装三款 CLI 指定版本。Homebrew 安装要求当前提供版本匹配。不会自动降级、替换其他渠道管理的命令或运行未知下载链接。桌面应用可从原发布页安装，若原作者不再提供对应版本，保留差异提示。
 - 软件清单中的插件缓存不代表插件启用。安装 Codex 或 Claude 市场插件依赖本机已配置的可信市场。Gemini 扩展仅展示和检查。下载清单本身不会执行安装脚本。
-- 「核对账号」默认关闭。开启后，KitMirror 可调用本机 Claude Code 登录状态和 PeaceClaude 档案列表，生成仓库专用的账号标识摘要供已配对设备比较。摘要仅随确认后的加密快照发布，可用于关联同一账号，不能用于登录。关闭选项不清空已有摘要。Codex、Gemini 等无法核对身份的场景保留手动检查提示。若服务商要求登录、授权或二次验证，仍需在官方应用操作。KitMirror 不搬运浏览器 Cookie、系统钥匙串或整个登录目录。
-- 浏览器登录使用独立 GitHub CLI 配置目录，凭据由 [GitHub CLI 管理](https://cli.github.com/manual/gh_auth_login)。钥匙串不可用时可能回退到本地配置文件。若选择复用本机账号，账号改变后同步会暂停。GitHub 账号、KitMirror 设备授权和各软件登录分开核对。
+- 「核对账号」默认关闭。开启后，PeaceRelay 可调用本机 Claude Code 登录状态和 PeaceClaude 档案列表，生成仓库专用的账号标识摘要供已配对设备比较。摘要仅随确认后的加密快照发布，可用于关联同一账号，不能用于登录。关闭选项不清空已有摘要。Codex、Gemini 等无法核对身份的场景保留手动检查提示。若服务商要求登录、授权或二次验证，仍需在官方应用操作。PeaceRelay 不搬运浏览器 Cookie、系统钥匙串或整个登录目录。
+- 浏览器登录使用独立 GitHub CLI 配置目录，凭据由 [GitHub CLI 管理](https://cli.github.com/manual/gh_auth_login)。钥匙串不可用时可能回退到本地配置文件。若选择复用本机账号，账号改变后同步会暂停。GitHub 账号、PeaceRelay 设备授权和各软件登录分开核对。
 
 ## 命令行
 
 ```sh
-kitmirror inspect codex claude gemini          # 仅路径
-kitmirror inventory-preview                    # 仅软件名称，不保存
-kitmirror inventory-preview --versions         # 同时核对已适配的桌面端和 CLI 版本，不检查登录信息
-kitmirror scope --upload claude skill:demo --download gemini
-kitmirror scope --download file:.codex/AGENTS.md   # 只替换下载范围
-kitmirror scope --upload                       # 清空上传，保留下载
-kitmirror login                                # 在浏览器中完成 GitHub 登录
-kitmirror repositories --source app            # 只读私库列表
-kitmirror init OWNER/REPO --source app         # 首台设备连接空私库
-kitmirror plan                                 # 比较并更新本机待办
-kitmirror preview                              # 审查上传
-kitmirror push --confirm PREVIEW_ID            # 仅在确认后上传
-kitmirror download-preview                     # 审查下载
-kitmirror pull --confirm PREVIEW_ID            # 仅应用已核对下载
-kitmirror verify download                      # 重新比对当前下载范围
-kitmirror interval 30                          # 设置菜单栏下载周期
-kitmirror events on                            # 可选加密事件分支
-kitmirror status                               # 两份范围和最近活动
+peacerelay inspect codex claude gemini          # 仅路径
+peacerelay inventory-preview                    # 仅软件名称，不保存
+peacerelay inventory-preview --stream           # 分批读取本机清单，不占同步锁
+peacerelay inventory-preview --versions         # 同时核对已适配的桌面端和 CLI 版本，不检查登录信息
+peacerelay scope --upload claude skill:demo --download gemini
+peacerelay scope --download file:.codex/AGENTS.md   # 只替换下载范围
+peacerelay scope --upload                       # 清空上传，保留下载
+peacerelay login                                # 在浏览器中完成 GitHub 登录
+peacerelay repositories --source app            # 只读私库列表
+peacerelay init OWNER/REPO --source app         # 首台设备连接空私库
+peacerelay plan                                 # 比较并更新本机待办
+peacerelay preview                              # 审查上传
+peacerelay push --confirm PREVIEW_ID            # 仅在确认后上传
+peacerelay download-preview                     # 审查下载
+peacerelay pull --confirm PREVIEW_ID            # 仅应用已核对下载
+peacerelay verify download                      # 重新比对当前下载范围
+peacerelay interval 30                          # 设置菜单栏下载周期
+peacerelay events on                            # 可选加密事件分支
+peacerelay status                               # 两份范围和最近活动
 ```
 
-只指定一个方向时，另一份选择保持不变。兼容命令 `select` 会同时覆盖两个方向。无参数 `pull` 会直接应用无冲突项，供用户已授权的定时下载使用。命令行默认使用当前 GitHub CLI 账号，`--source app` 使用 KitMirror 的独立登录。
+只指定一个方向时，另一份选择保持不变。兼容命令 `select` 会同时覆盖两个方向。无参数 `pull` 会直接应用无冲突项，供用户已授权的定时下载使用。命令行默认使用当前 GitHub CLI 账号，`--source app` 使用 PeaceRelay 的独立登录。
 
-其他命令见 `kitmirror --help`。主设备执行 `pair PUBLIC_CARD`、`revoke DEVICE_ID`。新设备执行 `init OWNER/REPO --owner OWNER_PUBLIC_CARD`。配对只交换公钥。请通过可信渠道核对公钥归属。
+其他命令见 `peacerelay --help`。主设备执行 `pair PUBLIC_CARD`、`revoke DEVICE_ID`。新设备执行 `init OWNER/REPO --owner OWNER_PUBLIC_CARD`。配对只交换公钥。请通过可信渠道核对公钥归属。
 
 ### 冲突和恢复
 
@@ -105,8 +119,8 @@ kitmirror status                               # 两份范围和最近活动
 
 ```sh
 python3 -m unittest discover -s tests -v
+swift test -j 2
 ./script/package.sh
-./script/install.sh
 ./script/test_app.sh
 ```
 

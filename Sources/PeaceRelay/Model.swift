@@ -77,14 +77,11 @@ struct Snapshot: Codable {
     var outgoing: [Change] { pending.filter { ["upload","removed_local"].contains($0.state) } }
 }
 
-struct LocalFiles: Codable, Identifiable {
-    let paths: [String]
-    var id: String { "local" }
-}
-
-private struct SoftwarePreview: Decodable {
-    let packages: [String:[String]]
-    let versions: [String:String]
+struct LocalFiles: Identifiable {
+    let id = UUID()
+    let keys: [String]
+    let path: String?
+    let remote: Bool
 }
 
 struct Review: Codable, Identifiable {
@@ -109,7 +106,7 @@ private struct Reply: Codable {
 enum Command {
     static func process(_ args: [String]) throws -> Process {
         guard let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
-        let tool = resources.appendingPathComponent("script/kitmirror")
+        let tool = resources.appendingPathComponent("script/peacerelay")
         let p = Process()
         p.executableURL = tool
         p.arguments = args
@@ -138,17 +135,29 @@ enum Command {
 }
 
 @MainActor final class Model: ObservableObject {
-    @Published var snapshot = Snapshot()
+    private(set) var catalog = ScopeCatalog(Snapshot())
+    let preferences = ScopePreferences()
+    @Published var snapshot = Snapshot() {
+        didSet { catalog = ScopeCatalog(snapshot) }
+    }
     @Published var packages: [String: [String]] = [:]
     @Published var uploads: Set<String> = []
     @Published var downloads: Set<String> = []
     @Published var direction = Direction.upload
     @Published var scopeTab = "应用"
-    var focusGroup: String?
-    @Published var inventory: [String:[String]] = [:]
+    private(set) var localPackages = Set<String>()
+    @Published var inventory: [String:[String]] = [:] {
+        didSet { localPackages = ScopeCatalog.packages(inventory) }
+    }
+    @Published var scanning = false
+    @Published var scanStep = ""
+    @Published var scanIssue = ""
+    @Published var lastScan: Date?
+    var browsingCloud: Bool { direction == .download && snapshot.configured && !snapshot.last.isEmpty }
+    var filterKey: String { direction.rawValue + "/" + scopeTab }
+    var scopeTitle: String { scopeTab == "应用" ? "应用配置" : scopeTab }
+    @Published var findRequest = 0
     @Published var installedVersions: [String:String] = [:]
-    @Published var content: FilePreview?
-    @Published var cloudPreview = false
     @Published var reviewDirection = Direction.upload
     @Published var report: Verification?
     @Published var stage: TransferStage?
@@ -175,6 +184,30 @@ enum Command {
     private var ticking: Timer?
     private var autoIncluded: [Direction:Set<String>] = [:]
     var dirty: Bool { uploads != Set(snapshot.upload) || downloads != Set(snapshot.download) }
+    var canEditScope: Bool { loaded && !busy && !loggingIn && localFiles == nil && review == nil }
+
+    func changeGroup(_ key: String, active: Bool) {
+        guard canEditScope else { return }
+        if active {
+            selection.subtract((snapshot.options[key] ?? []).map { "file:" + $0 })
+        }
+        choose([key], add: active)
+    }
+
+    func changeFile(_ path: String, in key: String, active: Bool) {
+        guard canEditScope else { return }
+        let paths = browsingCloud ? catalog.cloud : catalog.local
+        let children = snapshot.options[key] ?? []
+        var ids = selection
+        if ids.remove(key) != nil {
+            for child in children where paths.contains(child) { ids.insert("file:" + child) }
+        }
+        if active { ids.insert("file:" + path) } else { ids.remove("file:" + path) }
+        selection = ids
+        if !active && !children.contains(where: { ids.contains("file:" + $0) }) {
+            choose([key], add: false)
+        }
+    }
 
     func linkedApp(_ id: String) -> String? {
         guard id.hasPrefix("package:formula/") || id.hasPrefix("package:cask/"),
@@ -227,15 +260,17 @@ enum Command {
         autoIncluded = [:]
         uploads = Set(snapshot.upload)
         downloads = Set(snapshot.download)
+        banner = ""
     }
 
     func saveScope() {
+        guard loaded, dirty, !busy, !loggingIn else { return }
         run(["scope", "--upload"] + uploads.sorted() + ["--download"] + downloads.sorted(),
             success: "已保存到这台 Mac，尚未传输文件")
     }
 
     func prepare(_ flow: Direction) {
-        guard !dirty, !busy else { return }
+        guard !dirty, !busy, !loggingIn, localFiles == nil, review == nil else { return }
         if !snapshot.configured { section = "设备与设置"; return }
         guard !(flow == .upload ? uploads : downloads).isEmpty else {
             openRange(flow)
@@ -249,22 +284,22 @@ enum Command {
     func openRange(_ flow: Direction, tab: String = "应用", focus: String? = nil) {
         direction = flow
         scopeTab = tab
-        focusGroup = focus
+        if let key = focus {
+            var filter = ScopeFilter()
+            filter.search = catalog.titles[key] ?? ""
+            filter.expanded = [key]
+            preferences[filterKey] = filter
+        }
         section = "同步范围"
     }
 
-    func inspect(_ keys: [String]) {
-        cloudPreview = direction == .download && snapshot.configured && !snapshot.last.isEmpty
-        content = nil
-        run(["inspect"] + (cloudPreview ? ["--remote"] : []) + keys)
+    func inspect(_ keys: [String], path: String? = nil) {
+        guard !busy, !loggingIn, localFiles == nil else { return }
+        localFiles = LocalFiles(keys: keys, path: path, remote: browsingCloud)
     }
 
-    func openFile(_ path: String) {
-        content = nil
-        run(["review-file", path] + (cloudPreview ? ["--remote"] : []))
-    }
-
-    init() {
+    init(start: Bool = true) {
+        guard start else { return }
         ticking = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -284,9 +319,9 @@ enum Command {
         guard !message.isEmpty, message != lastNotice else { return }
         lastNotice = message
         let content = UNMutableNotificationContent()
-        content.title = "KitMirror"
+        content.title = "PeaceRelay"
         content.body = message
-        let request = UNNotificationRequest(identifier: "kitmirror-inbox", content: content, trigger: nil)
+        let request = UNNotificationRequest(identifier: "peacerelay-inbox", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { _ in }
     }
 
@@ -361,25 +396,14 @@ enum Command {
                     report = try decoder.decode(Verification.self, from: data)
                     section = "核验结果"
                     try await refresh()
-                } else if first == "review-file" {
-                    content = try decoder.decode(FilePreview.self, from: data)
                 } else if first == "preview" || first == "download-preview" {
                     reviewDirection = first == "preview" ? .upload : .download
                     review = try decoder.decode(Review.self, from: data)
                     try await refresh()
                 }
-                else if first == "inspect" {
-                    localFiles = try decoder.decode(LocalFiles.self, from: data)
-                } else if first == "packages" || first == "inventory-preview" {
-                    liveInventory = first == "inventory-preview"
-                    if liveInventory && args.contains("--versions") {
-                        let preview = try decoder.decode(SoftwarePreview.self, from: data)
-                        packages = preview.packages
-                        installedVersions = preview.versions
-                    } else {
-                        packages = try decoder.decode([String:[String]].self, from: data)
-                    }
-                    if liveInventory { inventory = packages }
+                else if first == "packages" {
+                    liveInventory = false
+                    packages = try decoder.decode([String:[String]].self, from: data)
                 } else if first == "install-version" {
                     try await recheck(.download, openResult: true)
                 } else if first == "restore" || first == "inventory" || first == "install" {
