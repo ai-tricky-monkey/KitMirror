@@ -51,6 +51,20 @@ def atomic(path, data, mode=0o600):
             os.unlink(name)
 
 
+def cli_environment(home):
+    """Use the same local CLI installation for inventory, account checks and plugins."""
+    env = dict(os.environ)
+    paths = [home / ".local/bin", home / ".agents/bin"]
+    nvm = home / ".nvm/versions/node"
+    if nvm.is_dir():
+        runtimes = [p for p in nvm.glob("v*") if re.fullmatch(r"v\d{1,4}(?:\.\d{1,4}){0,2}", p.name)]
+        runtimes.sort(key=lambda p: tuple(map(int, p.name[1:].split("."))), reverse=True)
+        paths.extend(p / "bin" for p in runtimes if (p / "bin").is_dir())
+    paths.extend(Path(p) for p in env.get("PATH", "").split(os.pathsep) if os.path.isabs(p))
+    env["PATH"] = os.pathsep.join(dict.fromkeys(map(str, paths)))
+    return env
+
+
 def run(args, data=b"", env=None, timeout=90, reason=None):
     # Never forward tool output. Git and parsers may echo credentials or file content.
     try:

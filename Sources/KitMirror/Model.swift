@@ -82,6 +82,11 @@ struct LocalFiles: Codable, Identifiable {
     var id: String { "local" }
 }
 
+private struct SoftwarePreview: Decodable {
+    let packages: [String:[String]]
+    let versions: [String:String]
+}
+
 struct Review: Codable, Identifiable {
     let review: String
     let remote: String
@@ -139,7 +144,9 @@ enum Command {
     @Published var downloads: Set<String> = []
     @Published var direction = Direction.upload
     @Published var scopeTab = "应用"
+    var focusGroup: String?
     @Published var inventory: [String:[String]] = [:]
+    @Published var installedVersions: [String:String] = [:]
     @Published var content: FilePreview?
     @Published var cloudPreview = false
     @Published var reviewDirection = Direction.upload
@@ -166,6 +173,7 @@ enum Command {
     private var lastCheck = Date()
     private var lastNotice = ""
     private var ticking: Timer?
+    private var autoIncluded: [Direction:Set<String>] = [:]
     var dirty: Bool { uploads != Set(snapshot.upload) || downloads != Set(snapshot.download) }
 
     func linkedApp(_ id: String) -> String? {
@@ -174,27 +182,49 @@ enum Command {
         return snapshot.associations[String(name)]
     }
 
+    func appVersions(_ app: String, remote: Bool) -> String {
+        let versions = remote ? snapshot.remote_versions : installedVersions
+        let names = [(app, app == "peaceclaude" ? "桌面端" : "CLI"), (app + "-desktop", "桌面端")]
+        return names.compactMap { id, title -> String? in
+            guard let value = versions[id] else { return nil }
+            return title + " " + (value == "unknown" ? "版本待核对" : value)
+        }.joined(separator: "  ·  ")
+    }
+
     func choose(_ keys: [String], add: Bool) {
         var ids = selection
+        var linked = autoIncluded[direction, default: []]
+        linked.subtract(keys)
         if add {
             ids.formUnion(keys)
             for key in keys {
                 if let app = linkedApp(key), !(snapshot.options[app] ?? []).contains(where: { ids.contains("file:" + $0) }) {
-                    ids.insert(app)
+                    if ids.insert(app).inserted { linked.insert(app) }
                 }
             }
         } else {
             ids.subtract(keys)
             let removed = Set(keys)
+            for key in keys {
+                for path in snapshot.options[key] ?? [] { ids.remove("file:" + path) }
+            }
             ids = ids.filter { key in
                 guard let app = linkedApp(key) else { return true }
                 return !removed.contains(app)
             }
+            // Undo only groups brought in by this draft. A saved choice or a
+            // manually narrowed set of files remains an independent selection.
+            let remaining = Set(ids.compactMap(linkedApp))
+            for app in Set(keys.compactMap(linkedApp)).subtracting(remaining) {
+                if linked.remove(app) != nil { ids.remove(app) }
+            }
         }
+        autoIncluded[direction] = linked.intersection(ids)
         selection = ids
     }
 
     func restoreSelections() {
+        autoIncluded = [:]
         uploads = Set(snapshot.upload)
         downloads = Set(snapshot.download)
     }
@@ -216,9 +246,10 @@ enum Command {
         run([flow.cmd])
     }
 
-    func openRange(_ flow: Direction, tab: String = "应用") {
+    func openRange(_ flow: Direction, tab: String = "应用", focus: String? = nil) {
         direction = flow
         scopeTab = tab
+        focusGroup = focus
         section = "同步范围"
     }
 
@@ -341,7 +372,13 @@ enum Command {
                     localFiles = try decoder.decode(LocalFiles.self, from: data)
                 } else if first == "packages" || first == "inventory-preview" {
                     liveInventory = first == "inventory-preview"
-                    packages = try decoder.decode([String:[String]].self, from: data)
+                    if liveInventory && args.contains("--versions") {
+                        let preview = try decoder.decode(SoftwarePreview.self, from: data)
+                        packages = preview.packages
+                        installedVersions = preview.versions
+                    } else {
+                        packages = try decoder.decode([String:[String]].self, from: data)
+                    }
                     if liveInventory { inventory = packages }
                 } else if first == "install-version" {
                     try await recheck(.download, openResult: true)

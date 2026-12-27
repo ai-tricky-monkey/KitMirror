@@ -138,7 +138,7 @@ struct ReviewSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(up ? "上传预览" : "下载预览").font(.title.bold())
-            Text("\(review.remote)   ·   \(review.rows.count) 个文件或软件变更   ·   \(review.devices.count) 台授权设备")
+            Text("\(review.remote)   ·   \(review.rows.count) 项文件或清单变更   ·   \(review.devices.count) 台授权设备")
                 .foregroundStyle(.secondary)
             TransferSummary(applications: review.applications, checks: review.checks, direction: model.reviewDirection, preview: true)
             if up && deletions > 0 {

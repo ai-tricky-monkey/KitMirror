@@ -4,6 +4,22 @@ cd "$(dirname "$0")/.."
 app="$PWD/dist/KitMirror.app"
 test -d "$app"
 tmp="$(mktemp -d)"
+python3 - <<'PY'
+from pathlib import Path
+from zipfile import ZipFile
+
+expected = {"KitMirror/Install.command", "KitMirror/README.md", "KitMirror/script/install.sh"}
+expected.update("KitMirror/" + str(p.relative_to("dist"))
+                for p in Path("dist/KitMirror.app").rglob("*") if p.is_file())
+with ZipFile("dist/KitMirror-macOS.zip") as archive:
+    files = [p for p in archive.namelist() if not p.endswith("/")]
+    if len(files) != len(expected) or set(files) != expected:
+        raise SystemExit("Unexpected file, duplicate or missing file in the release archive")
+    if any(part.startswith(".") or part == "__MACOSX" for p in files for part in p.split("/")):
+        raise SystemExit("Unexpected hidden metadata in the release archive")
+    if archive.testzip() is not None:
+        raise SystemExit("Archive failed integrity check")
+PY
 ditto -x -k dist/KitMirror-macOS.zip "$tmp/release"
 test -x "$tmp/release/KitMirror/Install.command"
 test -x "$tmp/release/KitMirror/script/install.sh"
@@ -38,7 +54,7 @@ PYTHONPATH="$app/Contents/Resources" python3 -B tests/ui_fixture.py "$tmp/KitMir
 echo "Launching signed bundle for UI checks"
 open -n -W --env "HOME=$tmp" "$app" --args --kitmirror-smoke &
 launch=$!
-for name in preview scope skills setup upload verification download dismissed; do
+for name in preview scope software skills setup upload verification download dismissed; do
   for attempt in {1..20}; do
     if [[ -s "$tmp/KitMirror-$name.png" ]] || ! kill -0 "$launch" 2>/dev/null; then break; fi
     sleep 1

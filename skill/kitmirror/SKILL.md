@@ -10,7 +10,7 @@ description: 使用 KitMirror 在个人 Mac 之间检查、配对和同步已选
 ## 接入
 
 - 首台 Mac 可先离线勾选并保存。用户在「设备与设置」自行完成 GitHub 登录，选择已有空私库或确认创建新私库。已登录 KitMirror 的命令行可使用 `repositories --source app`，只展示相关仓库，不公开完整清单。使用全局 GitHub CLI 账号时省略该参数。核对账号和仓库后才执行 `init OWNER/REPO`。已有加密快照需主设备配对，只在设备面板交换公钥，禁止代替用户批准新设备。
-- 用 `catalog` 盘点，`inspect GROUP...` 预览本机相对路径，`inspect --remote GROUP...` 查看上次比较的云端目录，`inventory-preview` 仅列本机软件名。文件正文请用户在客户端侧栏自行审阅。账号文件、Shell、会话和代理资料不得回显。
+- 用 `catalog` 盘点，`inspect GROUP...` 预览本机相对路径，`inspect --remote GROUP...` 查看上次比较的云端目录。`inventory-preview` 仅列软件名，加 `--versions` 同时读取已适配应用的桌面端与 CLI 版本。文件正文请用户在客户端侧栏自行审阅。账号文件、Shell、会话和代理资料不得回显。
 - 用 `scope --upload GROUP...` 或 `scope --download GROUP...` 分别替换一个方向。先读取当前范围并合并用户需要的增减，保存后回读两份范围。不要用旧命令 `select` 覆盖两个方向。选择软件时同时说明关联的配置，使用 Skills 前缀筛选时只更改匹配项。保存不会自动传输。
 - `plan` 比较本机待办。先运行 `download-preview`，概述缺失、升级、配置差异和冲突。确认后执行 `pull --confirm PREVIEW_ID`，再用 `verify download` 核对结果。首次应用脚本、插件声明和环境设置前确认来源可信。菜单栏应用只定时下载，`interval 0` 切回手动。
 

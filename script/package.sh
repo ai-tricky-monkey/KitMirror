@@ -56,7 +56,7 @@ ditto dist/KitMirror.app "$stage/KitMirror/KitMirror.app"
 cp script/install.sh "$stage/KitMirror/script/"
 cp README.md "$stage/KitMirror/"
 cp script/Install.command "$stage/KitMirror/"
-ditto -c -k --keepParent "$stage/KitMirror" "$stage/KitMirror-macOS.zip"
+ditto --norsrc --noextattr --noacl -c -k --keepParent "$stage/KitMirror" "$stage/KitMirror-macOS.zip"
 mv "$stage/KitMirror-macOS.zip" dist/
 lipo -archs dist/KitMirror.app/Contents/MacOS/KitMirror
 dist/KitMirror.app/Contents/Resources/script/kitmirror --version

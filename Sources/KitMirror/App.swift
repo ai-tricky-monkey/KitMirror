@@ -33,13 +33,18 @@ private struct SmokeTransfer: Decodable {
                             model.openRange(.upload)
                             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                                 saveView(view, at: home, name: "scope")
-                                model.openRange(.download, tab: "Skills")
+                                showSampleSoftware()
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                                    saveView(view, at: home, name: "skills")
-                                    model.section = "设备与设置"
+                                    saveView(view, at: home, name: "software")
+                                    model.restoreSelections()
+                                    model.openRange(.download, tab: "Skills")
                                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                                        saveView(view, at: home, name: "setup")
-                                        captureTransfer(view, at: home)
+                                        saveView(view, at: home, name: "skills")
+                                        model.section = "设备与设置"
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                                            saveView(view, at: home, name: "setup")
+                                            captureTransfer(view, at: home)
+                                        }
                                     }
                                 }
                             }
@@ -68,6 +73,24 @@ private struct SmokeTransfer: Decodable {
             Divider()
             Button("退出 KitMirror") { NSApp.terminate(nil) }.keyboardShortcut("q")
         }
+    }
+
+    private func showSampleSoftware() {
+        model.openRange(.upload, tab: "软件清单")
+        let cask = "package:cask/claude", cli = "package:formula/claude-code"
+        guard model.uploads.isEmpty, model.downloads.isEmpty else { exit(8) }
+        model.choose([cask, cli], add: true)
+        model.choose([cli], add: false)
+        guard model.uploads == [cask, "claude"] else { exit(9) }
+        model.choose([cask], add: false)
+        guard model.uploads.isEmpty else { exit(10) }
+        model.choose(["claude"], add: true)
+        model.choose([cask], add: true)
+        model.choose([cask], add: false)
+        guard model.uploads == ["claude"], model.downloads.isEmpty else { exit(11) }
+        model.inventory = ["cask":["claude"], "formula":["sample"]]
+        model.installedVersions = ["claude":"2.3.0", "claude-desktop":"1.0.1", "codex":"1.2.1",
+                                   "gemini":"1.3.0", "peaceclaude":"0.4.0"]
     }
 
     private func captureTransfer(_ view: NSView, at home: String) {

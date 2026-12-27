@@ -20,7 +20,7 @@ struct Software: View {
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("选择范围") { model.openRange(model.direction, tab: "软件清单") }
-                Button("本机预览") { model.run(["inventory-preview"], success: "仅在内存中展示名称，未保存或上传") }.buttonStyle(.borderedProminent)
+                Button("本机预览") { model.run(["inventory-preview", "--versions"], success: "仅在内存中展示名称和版本，未保存或上传") }.buttonStyle(.borderedProminent)
                 Button("读取清单") { model.run(["packages"]) }
                 Button("重新盘点本机") {
                     confirm("覆盖本机软件清单，不会上传。", ["inventory"])
@@ -32,6 +32,21 @@ struct Software: View {
                    description: Text("安装前会逐项确认。Gemini 扩展只显示名称，请在可信来源核验安装地址。"))
             } else {
                 List {
+                    if model.liveInventory && !model.installedVersions.isEmpty {
+                        Section("应用与配置") {
+                            ForEach(model.snapshot.catalog.filter {
+                                !model.appVersions($0.id, remote: false).isEmpty &&
+                                    (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search))
+                            }) { app in
+                                HStack {
+                                    Text(app.title).fontWeight(.medium)
+                                    Spacer()
+                                    Text(model.appVersions(app.id, remote: false)).monospacedDigit().foregroundStyle(.secondary)
+                                    Button("选择配置") { model.openRange(.upload, focus: app.id) }
+                                }
+                            }
+                        }
+                    }
                     ForEach(groups, id: \.self) { kind in
                         Section(kind.capitalized) {
                             ForEach((model.packages[kind] ?? []).filter {

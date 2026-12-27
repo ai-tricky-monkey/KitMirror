@@ -3,7 +3,7 @@ import json
 import re
 import shutil
 
-from .common import atomic, home_path, pack, read_json, require, run
+from .common import atomic, cli_environment, home_path, pack, read_json, require, run
 
 INVENTORY = ".config/kitmirror/tools.json"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9@+._-]{0,100}")
@@ -45,6 +45,7 @@ def packages(home, kind=None, name=None):
             require(len(parts) == 2 and all(NAME.fullmatch(p) and "@" not in p for p in parts),
                     "只接受已配置市场中的插件名")
             cmd = [kind, "plugin", "add" if kind == "codex" else "install", parts[1] + "@" + parts[0]]
-        run(cmd, timeout=900, reason="安装未完成，请检查 CLI、插件市场与授权设置")
+        env = cli_environment(home) if kind in ("codex", "claude") else None
+        run(cmd, env=env, timeout=900, reason="安装未完成，请检查 CLI、插件市场与授权设置")
         return {"installed": name}
     return desired

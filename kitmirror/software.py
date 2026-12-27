@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 from .catalog import group
-from .common import Problem, digest, require, run
+from .common import Problem, cli_environment, digest, require, run
 from .portable import settings_key
 from .scope import package_id
 
@@ -45,17 +45,6 @@ def safe_version(value):
     return value if isinstance(value, str) and VERSION.fullmatch(value) else ""
 
 
-def path_env(home):
-    env = dict(os.environ)
-    nvm = home / ".nvm/versions/node"
-    paths = [str(home / ".local/bin"), str(home / ".agents/bin")]
-    if nvm.is_dir():
-        paths.extend(str(p / "bin") for p in sorted(nvm.glob("v*"), reverse=True) if (p / "bin").is_dir())
-    env["PATH"] = env.get("PATH", "") + os.pathsep + os.pathsep.join(paths)
-    env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
-    return env
-
-
 def desktop_version(home, key, roots=None):
     _, expected, apps = DESKTOP[key]
     for folder in roots if roots is not None else [home / "Applications", Path("/Applications")]:
@@ -71,7 +60,7 @@ def desktop_version(home, key, roots=None):
 
 
 def cli_version(home, key):
-    env = path_env(home)
+    env = cli_environment(home)
     command = shutil.which(key, path=env["PATH"])
     if not command:
         return ""
@@ -85,7 +74,7 @@ def cli_version(home, key):
 
 def brew_versions(home):
     versions = {}
-    env = path_env(home)
+    env = dict(os.environ, HOMEBREW_NO_AUTO_UPDATE="1")
     for flag in ("formula", "cask"):
         try:
             lines = run(["brew", "list", "--" + flag, "--versions"], env=env, timeout=45)
@@ -146,7 +135,7 @@ def probes(home, scope, offline=False):
 
 def login_info(home, key, salt):
     # Return a vault-bound comparison value only. Never persist CLI output or login material.
-    env = path_env(home)
+    env = cli_environment(home)
     identity = ""
     try:
         if key == "claude":
@@ -203,7 +192,7 @@ def brew_install(home, key, version):
             and version != "unknown", "请选择已确认版本的 Homebrew 软件")
     kind, _, name = key[8:].partition("/")
     package_id(kind, name)
-    env = path_env(home)
+    env = dict(os.environ, HOMEBREW_NO_AUTO_UPDATE="1")
     current = brew_versions(home).get(key, "")
     require(compare_versions(current, version) in ("missing", "upgrade"), "不降级或覆盖现有版本")
     try:
@@ -224,7 +213,7 @@ def install_exact(home, key, version):
     if key.startswith("package:"):
         return brew_install(home, key, version)
     require(key in CLI and EXACT.fullmatch(version), "此软件需从原发布渠道安装并重新核对")
-    env = path_env(home)
+    env = cli_environment(home)
     before = cli_version(home, key)
     require(compare_versions(before, version) in ("missing", "upgrade"),
             "只支持安装缺失项或升级，不执行降级或覆盖未知版本")

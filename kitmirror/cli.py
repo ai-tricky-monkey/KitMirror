@@ -6,7 +6,7 @@ import sys
 
 from pathlib import Path
 
-from . import github
+from . import github, software
 from .review import preview_file
 from .scope import expanded, includes, validate_scope, selected_names
 
@@ -21,8 +21,10 @@ def parser():
     p = argparse.ArgumentParser(prog="kitmirror")
     p.add_argument("--version", action="version", version="KitMirror " + VERSION)
     cmds = p.add_subparsers(dest="command", required=True)
-    for action in ("identity", "status", "catalog", "plan", "download-preview", "preview", "inventory", "inventory-preview", "packages"):
+    for action in ("identity", "status", "catalog", "plan", "download-preview", "preview", "inventory", "packages"):
         cmds.add_parser(action)
+    inspect_software = cmds.add_parser("inventory-preview", help="仅在本机预览软件与插件，不保存")
+    inspect_software.add_argument("--versions", action="store_true", help="同时读取已适配的桌面应用与 CLI 版本")
     cmds.add_parser("login", help="通过 GitHub CLI 在浏览器中登录 KitMirror")
     show = cmds.add_parser("review-file", help="仅在本机按需查看脱敏正文")
     show.add_argument("path")
@@ -100,6 +102,9 @@ def dispatch(e, a):
     if c == "scope":
         require(a.upload is not None or a.download is not None, "请指定上传或下载范围")
         return e.configure(upload=a.upload, download=a.download)
+    if c == "inventory-preview" and a.versions:
+        return {"packages": inventory(e.home, preview=True),
+                "versions": software.probes(e.home, set(software.PROVIDERS))}
     if c in ("inventory", "inventory-preview"):
         return inventory(e.home, preview=c == "inventory-preview")
     if c == "packages":

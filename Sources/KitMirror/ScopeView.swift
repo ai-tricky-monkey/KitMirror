@@ -70,6 +70,16 @@ struct ScopeView: View {
         }.sorted()
     }
 
+    private var softwareApps: [Item] {
+        guard category == "全部" || category == "应用" else { return [] }
+        return model.snapshot.catalog.filter { item in
+            guard ["codex", "claude", "gemini", "peaceclaude"].contains(item.id),
+                  matches(item.title), !chosenOnly || selected(item.id) else { return false }
+            return selected(item.id) || !model.appVersions(item.id, remote: remote).isEmpty ||
+                children(item.id).contains(where: source.contains)
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker("同步方向", selection: $model.direction) {
@@ -94,10 +104,10 @@ struct ScopeView: View {
                 if !search.isEmpty { Button("清空") { search = "" }.buttonStyle(.link) }
                 if tab == "软件清单" {
                     Picker("来源", selection: $category) {
-                        ForEach(["全部","formula","cask","codex","claude","gemini"], id: \.self) { Text($0) }
+                        ForEach(["全部","应用","formula","cask","codex","claude","gemini"], id: \.self) { Text($0) }
                     }.labelsHidden().frame(width: 105)
                     if !remote {
-                        Button("预览本机软件") { model.run(["inventory-preview"]) }
+                        Button("预览本机软件") { model.run(["inventory-preview", "--versions"]) }
                     }
                 }
             }
@@ -107,15 +117,18 @@ struct ScopeView: View {
             }
             if tab == "软件清单" {
                 let ids = software
-                bulk(ids)
+                let apps = softwareApps
+                bulk(apps.map(\.id) + ids)
                 if model.selection.contains("tools") {
                     Button("已选择旧版整份清单 · 改为逐项选择") {
                         model.selection.remove("tools")
                     }.buttonStyle(.link)
                 }
-                Text("选择已适配的软件会同时勾选应用配置，可在「应用」中细选。安装需另行确认。")
+                Text(remote ? "展开应用选择要恢复的文件。安装需另行确认。" :
+                        "点「预览本机软件」读取应用版本、Homebrew 和插件。展开应用可细选配置文件。")
                     .font(.callout).foregroundStyle(.secondary)
-                list(empty: ids.isEmpty, message: remote ? "云端暂无匹配的软件" : "点击「预览本机软件」列出软件和插件") {
+                list(empty: ids.isEmpty && apps.isEmpty, message: remote ? "云端暂无匹配的软件" : "没有匹配项，点「预览本机软件」刷新清单") {
+                    ForEach(apps) { item in groupRow(item) }
                     ForEach(ids, id: \.self) { id in packageRow(id) }
                 }
             } else {
@@ -126,6 +139,13 @@ struct ScopeView: View {
                 }
             }
             controls
+        }
+        .onAppear {
+            if let key = model.focusGroup {
+                expanded = [key]
+                search = model.snapshot.catalog.first(where: { $0.id == key })?.title ?? ""
+                model.focusGroup = nil
+            }
         }
         .onChange(of: tab) { _, _ in search = ""; chosenOnly = false; category = "全部" }
         .onChange(of: model.direction) { _, _ in chosenOnly = false }
@@ -144,11 +164,12 @@ struct ScopeView: View {
         }
     }
     private func bulk(_ ids: [String]) -> some View {
-        let count = model.selection.intersection(ids).count
+        let missing = ids.filter { !selected($0) }
+        let count = ids.count - missing.count
         return HStack {
             Text("匹配 \(ids.count) 项 · 已选 \(count)").foregroundStyle(.secondary).monospacedDigit()
             Spacer()
-            Button("选中匹配项") { model.choose(ids, add: true) }.disabled(ids.count == count)
+            Button("选中匹配项") { model.choose(missing, add: true) }.disabled(missing.isEmpty)
             Button("取消匹配项") { model.choose(ids, add: false) }.disabled(count == 0)
         }
     }
@@ -181,6 +202,7 @@ struct ScopeView: View {
         let full = model.selection.contains(key)
         let partial = !full && selected(key)
         let found = files.filter { source.contains($0) }.count
+        let versions = model.appVersions(key, remote: remote)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Toggle("同步 " + item.title, isOn: Binding(get: { selected(key) }, set: { change(key, $0) }))
@@ -190,6 +212,9 @@ struct ScopeView: View {
                     HStack {
                         Text(item.title).fontWeight(.medium).lineLimit(2)
                         if partial { Text("部分已选").font(.caption).foregroundStyle(accent) }
+                    }
+                    if !versions.isEmpty {
+                        Text((remote ? "云端 " : "本机 ") + versions).font(.callout.monospacedDigit()).foregroundStyle(accent)
                     }
                     Text(descriptions[key] ?? (remote ? "云端配置" : "本机 \(item.count) 个引用或来源"))
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
