@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 from . import github
-from .scope import includes, validate_scope, selected_names
+from .review import preview_file
+from .scope import expanded, includes, validate_scope, selected_names
 
 from . import VERSION
 from .catalog import paths
@@ -22,6 +23,10 @@ def parser():
     cmds = p.add_subparsers(dest="command", required=True)
     for action in ("identity", "status", "catalog", "plan", "download-preview", "preview", "inventory", "inventory-preview", "packages"):
         cmds.add_parser(action)
+    cmds.add_parser("login", help="通过 GitHub CLI 在浏览器中登录 KitMirror")
+    show = cmds.add_parser("review-file", help="仅在本机按需查看脱敏正文")
+    show.add_argument("path")
+    show.add_argument("--remote", action="store_true")
     connect = cmds.add_parser("init")
     connect.add_argument("repo", help="GitHub owner/private-repository")
     connect.add_argument("--owner", help="public pairing card from the first Mac")
@@ -41,6 +46,11 @@ def parser():
     scope.add_argument("--download", nargs="*")
     cmds.add_parser("select").add_argument("groups", nargs="*")
     cmds.add_parser("interval").add_argument("minutes", type=int)
+    cmds.add_parser("verify").add_argument("direction", choices=("upload", "download"))
+    cmds.add_parser("account-check").add_argument("mode", choices=("on", "off"))
+    exact = cmds.add_parser("install-version")
+    exact.add_argument("key", choices=("claude", "codex", "gemini"))
+    exact.add_argument("--confirm-version", required=True)
     cmds.add_parser("events").add_argument("mode", choices=["on", "off"])
     cmds.add_parser("pair").add_argument("card")
     cmds.add_parser("revoke").add_argument("device")
@@ -57,6 +67,15 @@ def parser():
 
 def dispatch(e, a):
     c = a.command
+    if c == "login":
+        require(not e.cfg, "已关联仓库，请使用原 GitHub 账号")
+        env = github.environment(e.root, "app")
+        env.pop("GH_PROMPT_DISABLED", None)
+        env["NO_COLOR"] = "1"
+        os.execvpe("gh", ["gh", "auth", "login", "--web", "--hostname", "github.com",
+                           "--git-protocol", "https", "--skip-ssh-key"], env)
+    if c == "review-file":
+        return preview_file(e, a.path, a.remote)
     if c == "identity":
         return e.identity()
     if c in ("status", "catalog"):
@@ -69,10 +88,10 @@ def dispatch(e, a):
         require(not e.cfg, "当前设备已连接，不创建新仓库")
         return github.create(e.root, a.source, a.account, a.confirm_name)
     if c == "inspect":
-        groups = validate_scope(a.groups)
+        groups = expanded(validate_scope(a.groups))
         if a.remote:
             cached = e.cfg or {}
-            rows = [p for p in cached.get("remote_files", []) if includes(set(groups), p)]
+            rows = [p for p in cached.get("remote_files", []) if includes(groups, p)]
             packages_ = selected_names(set(cached.get("remote_software", [])), groups)
         else:
             rows = paths(e.home, [g for g in groups if not g.startswith("package:")])
@@ -92,6 +111,12 @@ def dispatch(e, a):
         return e.configure(groups=a.groups)
     if c == "interval":
         return e.configure(interval=a.minutes)
+    if c == "verify":
+        return e.verify(a.direction)
+    if c == "account-check":
+        return e.configure(accounts=a.mode == "on")
+    if c == "install-version":
+        return e.install_version(a.key, a.confirm_version)
     if c == "events":
         return e.configure(events=a.mode == "on")
     if c == "pair":

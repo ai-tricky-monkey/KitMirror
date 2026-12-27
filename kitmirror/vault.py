@@ -8,7 +8,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from . import github
+from . import github, software
 from .catalog import validate
 from .common import MAX_BUNDLE, SCHEMA, Problem, atomic, digest, pack, require, run
 
@@ -154,6 +154,7 @@ class Vault:
         require(doc["parent"] == self.git("show", "-s", "--format=%P", oid).decode().strip(),
                 "远端快照与历史不一致")
         validate(self.home, doc["files"])
+        software.validate_environment(doc)
         self.cfg.update(last=oid, epoch=doc["epoch"])
         return oid, doc
 
@@ -169,6 +170,7 @@ class Vault:
 
     def publish(self, parent, doc, change_members=False):
         validate(self.home, doc["files"])
+        software.validate_environment(doc)
         if change_members or not doc.get("approval"):
             require(self.cfg["owner"] == self.keys.key, "只有主设备可以调整配对")
             doc["epoch"] += 1

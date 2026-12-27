@@ -3,6 +3,7 @@ import json
 from .catalog import FIXED, group, valid_selection
 from .common import Problem, pack, require
 from .tools import NAME
+from .portable import PROFILE_FILE, settings_key
 
 KINDS = ("formula", "cask", "codex", "claude", "gemini")
 BY_FILE = {p: k for k, names in FIXED.items() if k != "tools" for p in names}
@@ -24,7 +25,7 @@ def validate_scope(values):
             kind, _, name = key[8:].partition("/")
             package_id(kind, name)
         elif key.startswith("file:"):
-            require(key[5:] in BY_FILE, "文件不在允许列表中")
+            require(key[5:] in BY_FILE or PROFILE_FILE.fullmatch(key[5:]), "文件不在允许列表中")
         else:
             require(valid_selection(key), "选择包含不支持的项目")
     return sorted(set(values))
@@ -72,3 +73,13 @@ def details(cfg):
     upload = cfg.get("upload", cfg.get("selected", []))
     download = cfg.get("download", cfg.get("selected", []))
     return dict(upload=upload, download=download, selected=sorted(set(upload) | set(download)))
+
+
+def expanded(scope):
+    result = set(scope)
+    for key in scope:
+        if key.startswith(("package:formula/", "package:cask/")):
+            setting = settings_key(key.split("/", 1)[1])
+            if setting:
+                result.add(setting)
+    return result

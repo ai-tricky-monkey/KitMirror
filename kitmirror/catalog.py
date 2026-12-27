@@ -1,24 +1,28 @@
 """The allowlist is local code. No remote manifest can add a destination."""
+import json
 import os
 import re
 import stat
 import unicodedata
 from pathlib import Path
 
-from .common import MAX_ITEM, Problem, atomic, home_path, require
+from .common import MAX_ITEM, Problem, atomic, home_path, pack, require
+from .portable import (PEACE, PROFILE_FILE, peace_paths, project_peace, replace_peace,
+                       settings_group, settings_key, settings_paths)
 
 FIXED = {
-    "codex": (".codex/config.toml", ".codex/AGENTS.md"),
-    "claude": (".claude/settings.json", ".claude/CLAUDE.md",
+    "codex": (".codex/config.toml", ".codex/AGENTS.md", ".codex/keybindings.json", ".codex/hooks.json"),
+    "claude": (".claude/settings.json", ".claude/CLAUDE.md", ".claude/keybindings.json", ".claude/mcp.json",
                "Library/Application Support/Claude/claude_desktop_config.json"),
-    "gemini": (".gemini/settings.json", ".gemini/GEMINI.md"),
+    "gemini": (".gemini/settings.json", ".gemini/GEMINI.md", ".gemini/mcp-server-enablement.json"),
+    "peaceclaude": (PEACE,),
     "agents": (".agents/mcp/mcp.json", ".agents/memory/global-rules.md"),
     "shell": (".zshrc", ".zprofile", ".zshenv", ".config/kitmirror/env.sh"),
     "accounts": (".agents/.account.yaml", ".aliyun/config.json",
                  ".tccli/default.credential", ".tccli/default.configure"),
     "tools": (".config/kitmirror/tools.json",),
 }
-LABELS = dict(codex="Codex", claude="Claude", gemini="Gemini", agents="MCP 和共享规则",
+LABELS = dict(peaceclaude="PeaceClaude", codex="Codex", claude="Claude", gemini="Gemini", agents="MCP 和共享规则",
               shell="Shell 与环境变量", accounts="云账号与凭据", tools="软件清单")
 APPS = (".agents", ".codex", ".claude", ".gemini")
 EDITABLE = {".md", ".json", ".sh", ".toml", ".yaml", ".yml", ".txt", ".py", ".js",
@@ -32,6 +36,11 @@ PROFILE = re.compile(r"^\.config/kitmirror/profiles/(" + SKILL_NAME + r")/([^/]+
 
 
 def group(path):
+    if PROFILE_FILE.fullmatch(path):
+        return "peaceclaude"
+    extra = settings_group(path)
+    if extra:
+        return extra
     for key, names in FIXED.items():
         if path in names:
             return key
@@ -75,6 +84,8 @@ def catalog(home):
 
 
 def valid_selection(key):
+    if key.startswith("settings:"):
+        return settings_key(key[9:]) == key
     return key in FIXED or re.fullmatch(r"(skill|profile):" + SKILL_NAME, key)
 
 
@@ -105,10 +116,13 @@ def read_item(home, path):
         raw = stream.read(MAX_ITEM + 1)
     require(len(raw) <= MAX_ITEM and b"\x00" not in raw, "检测到过大或二进制文件")
     try:
-        parts = portable(raw.decode("utf-8"), home)
+        text = raw.decode("utf-8")
+        if path == PEACE:
+            text = pack(project_peace(text)).decode()
+        parts = portable(text, home)
     except UnicodeError:
         raise Problem("不支持非 UTF-8 文件") from None
-    return {"parts": parts, "exec": bool(st.st_mode & 0o100)}
+    return {"parts": parts, "exec": path != PEACE and bool(st.st_mode & 0o100)}
 
 
 def validate(home, files):
@@ -132,6 +146,10 @@ def validate(home, files):
                     and isinstance(item["parts"], list) and 0 < len(item["parts"]) < 100000
                     and all(isinstance(x, str) and "\x00" not in x for x in item["parts"])
                     and len(str(home).join(item["parts"]).encode()) <= MAX_ITEM, "配置内容格式无效")
+            if name == PEACE:
+                text = str(home).join(item["parts"])
+                require(not item["exec"] and project_peace(text) == json.loads(text),
+                        "快照中含有不允许的 PeaceClaude 设置")
     for path in seen:
         parts = path.split("/")
         require(not any("/".join(parts[:i]) in seen for i in range(1, len(parts))),
@@ -146,15 +164,21 @@ def paths(home, selected):
     names = []
     for key in sorted(selected):
         if key.startswith("file:"):
-            require(key[5:] in (path for k, paths_ in FIXED.items() if k != "tools" for path in paths_),
+            require(PROFILE_FILE.fullmatch(key[5:]) or
+                    key[5:] in (path for k, paths_ in FIXED.items() if k != "tools" for path in paths_),
                     "文件不在允许列表中")
             names.append(key[5:])
             continue
         require(valid_selection(key), "无效同步范围")
         if key in FIXED:
             names.extend(FIXED[key])
+            if key == "peaceclaude":
+                names.extend(peace_paths(home))
             continue
         kind, label = key.split(":", 1)
+        if kind == "settings":
+            names.extend(settings_paths(home, label))
+            continue
         if kind == "profile":
             folder = home_path(home, ".config/kitmirror/profiles/" + label)
             require(not folder.is_symlink(), "Profile 不能是链接")
@@ -188,7 +212,20 @@ def scan(home, selected):
 
 def install(home, path, item):
     target = home_path(home, path)
-    if item is None:
+    if path == PEACE:
+        require(item is not None, "不允许删除 PeaceClaude 的本机网络与设备配置")
+        require(not target.is_symlink(), "不允许替换 PeaceClaude 配置链接")
+        if target.exists():
+            require(target.is_file() and target.stat().st_size <= MAX_ITEM, "PeaceClaude 配置异常")
+            with os.fdopen(os.open(target, os.O_RDONLY | os.O_NOFOLLOW), "rb") as f:
+                current = f.read(MAX_ITEM + 1)
+            require(len(current) <= MAX_ITEM, "PeaceClaude 配置过大")
+        else:
+            current = b"{}"
+        raw = replace_peace(current, str(home).join(item["parts"]))
+        require(len(raw) <= MAX_ITEM, "合并后的配置过大")
+        atomic(target, raw)
+    elif item is None:
         require(target.is_symlink() or target.is_file(), "拒绝删除目录")
         target.unlink()
     elif item.get("link"):
