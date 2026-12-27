@@ -219,7 +219,9 @@ struct VerificationView: View {
                                 .font(.title2.bold()).foregroundStyle(report.complete ? mintInk : Color.orange)
                             TransferSummary(applications: report.applications, checks: report.checks, direction: report.direction, preview: false)
                             Text("已核对快照 \(report.revision) · 仅代表本次检查。").foregroundStyle(.secondary)
-                            if report.direction == .download {
+                            if report.direction == .download && report.applications.contains(where: {
+                                $0.state != "equal" || !["match", "unneeded"].contains($0.account)
+                            }) {
                                 Text("版本缺失或登录待检查时，请完成安装、在应用里验证账号后重新核验。没有登录查询接口的应用保留人工核对提示。")
                                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             }

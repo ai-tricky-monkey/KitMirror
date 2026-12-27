@@ -34,7 +34,7 @@ struct Change: Codable, Identifiable {
     let can_upload, can_download: Bool?
     var needsChoice: Bool { ["conflict", "removed_cloud"].contains(state) }
     var title: String {
-        ["conflict": "两端均有修改", "upload": "待推送", "download": "待拉取",
+        ["conflict": "本机与云端有冲突", "upload": "待推送", "download": "待拉取",
          "removed_cloud": "云端已删除", "removed_local": "本地已删除",
          "skipped": "已跳过这一版"][state] ?? state
     }

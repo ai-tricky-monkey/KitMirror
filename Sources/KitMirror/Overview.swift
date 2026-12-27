@@ -20,6 +20,12 @@ struct CloudBadge: View {
 struct Overview: View {
     @EnvironmentObject private var model: Model
     private var s: Snapshot { model.snapshot }
+    private var skillCounts: String {
+        let local = s.catalog.filter { $0.kind == "Skills" && $0.count > 0 }.count
+        guard s.configured, !s.last.isEmpty else { return "本机发现 \(local) 个 Skill" }
+        let remote = s.known.filter { $0.hasPrefix("skill:") }.count
+        return "Skill  ·  本机 \(local) 个  ·  云端 \(remote) 个"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -58,7 +64,7 @@ struct Overview: View {
                 HStack {
                     Text("设置与同步").font(.headline)
                     Spacer()
-                    Text("本机发现 \(s.catalog.filter { $0.kind == "Skills" }.count) 个 Skill").foregroundStyle(.secondary)
+                    Text(skillCounts).foregroundStyle(.secondary).monospacedDigit()
                 }
                 step(1, s.configured ? "已连接 " + s.remote : "登录 GitHub，创建或选择私有仓库",
                      s.configured ? "管理设备" : "开始连接", s.configured) { model.section = "设备与设置" }

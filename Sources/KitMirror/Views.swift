@@ -107,6 +107,16 @@ struct Inbox: View {
     @State private var selection: Change?
     @State private var action = ""
     @State private var ask = false
+    private func advice(for row: Change) -> String {
+        if row.can_upload != true {
+            return "这项仅允许下载。接受云端会先备份再替换本机文件。要保留本机内容，请跳过此版本。"
+        }
+        if row.can_download != true {
+            return "这项仅允许上传。保留本地后仍需预览并确认上传。需要云端内容时，请先在下载范围中选中它。"
+        }
+        return "可先在本机合并，重新比较后选择保留本地。接受云端会先备份本机文件。"
+    }
+
     var body: some View {
         let rows = model.snapshot.pending
         if rows.isEmpty {
@@ -122,8 +132,8 @@ struct Inbox: View {
                             Text(readablePath(row.path)).font(.system(.callout, design: .monospaced))
                                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             if row.state == "conflict" {
-                                Text("建议先在本机编辑和合并，再重新比较并选择保留本地。此处不展示凭据内容。")
-                                    .font(.callout).foregroundStyle(.secondary)
+                                Text(advice(for: row))
+                                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             }
                             if !row.path.hasPrefix("package:") {
                             HStack {
@@ -142,12 +152,16 @@ struct Inbox: View {
                         }
                     }
                 }
-            }.alert("确认更改本机文件", isPresented: $ask) {
+            }.alert(action == "delete" ? "确认备份并删除本机文件？" : "确认备份并接受云端版本？", isPresented: $ask) {
                 Button("取消", role: .cancel) {}
                 Button("确认", role: .destructive) {
                     if let row = selection { model.run(["resolve", row.id, action]) }
                 }
-            } message: { Text(selection?.path ?? "") }
+            } message: {
+                Text((selection?.path ?? "") + "\n" + (action == "delete"
+                     ? "先创建加密备份，再删除这一个文件。"
+                     : "先为已有内容创建加密备份，再把云端版本写入本机。"))
+            }
         }
     }
 }
