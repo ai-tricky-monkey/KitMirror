@@ -1,0 +1,12 @@
+.DS_Store
+.build/
+.swiftpm/
+dist/
+*.pyc
+__pycache__/
+.coverage
+.venv/
+.kitmirror/
+*.age
+*.pem
+.env*
