@@ -60,6 +60,7 @@ struct Snapshot: Codable {
     var remote_software: [String] = []
     var known: [String] = []
     var options: [String:[String]] = [:]
+    var associations: [String:String] = [:]
     var github_login = ""
     var check_accounts = false
     var remote_versions: [String:String] = [:]
@@ -167,6 +168,32 @@ enum Command {
     private var ticking: Timer?
     var dirty: Bool { uploads != Set(snapshot.upload) || downloads != Set(snapshot.download) }
 
+    func linkedApp(_ id: String) -> String? {
+        guard id.hasPrefix("package:formula/") || id.hasPrefix("package:cask/"),
+              let name = id.split(separator: "/").last else { return nil }
+        return snapshot.associations[String(name)]
+    }
+
+    func choose(_ keys: [String], add: Bool) {
+        var ids = selection
+        if add {
+            ids.formUnion(keys)
+            for key in keys {
+                if let app = linkedApp(key), !(snapshot.options[app] ?? []).contains(where: { ids.contains("file:" + $0) }) {
+                    ids.insert(app)
+                }
+            }
+        } else {
+            ids.subtract(keys)
+            let removed = Set(keys)
+            ids = ids.filter { key in
+                guard let app = linkedApp(key) else { return true }
+                return !removed.contains(app)
+            }
+        }
+        selection = ids
+    }
+
     func restoreSelections() {
         uploads = Set(snapshot.upload)
         downloads = Set(snapshot.download)
@@ -180,6 +207,11 @@ enum Command {
     func prepare(_ flow: Direction) {
         guard !dirty, !busy else { return }
         if !snapshot.configured { section = "设备与设置"; return }
+        guard !(flow == .upload ? uploads : downloads).isEmpty else {
+            openRange(flow)
+            banner = "请先选择并保存" + flow.title + "范围。"
+            return
+        }
         reviewDirection = flow
         run([flow.cmd])
     }

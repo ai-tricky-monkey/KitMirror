@@ -7,7 +7,7 @@ from .catalog import FIXED, catalog, group, install, paths, read_item, scan
 from .scope import (details, expanded, includes, manifest, merged_manifest, names, selected_names,
                     software_selected, validate_scope)
 from .tools import INVENTORY, inventory
-from .portable import PROFILE_FILE, peace_paths
+from .portable import BUNDLE_GROUPS, PROFILE_FILE, peace_paths
 from .common import SCHEMA, atomic, digest, pack, read_json, require
 from .vault import Keys, Vault, parse_card, public_card
 
@@ -64,6 +64,7 @@ class Engine:
             cfg["members"] = sorted(doc["members"])
             cfg["known"] = sorted(set(group(k) for k in doc["files"]))
             cfg["remote_files"] = sorted(doc["files"])
+            cfg["remote_versions"] = doc.get("versions", {})
             cfg["remote_software"] = sorted(manifest(doc["files"].get(INVENTORY), self.home))
         self.cfg = self.scope = cfg
         self.save()
@@ -76,7 +77,7 @@ class Engine:
         choices = catalog(self.home)
         cfg = self.cfg or {}
         for key in cfg.get("known", []) + self.scope["selected"]:
-            if key.startswith(("file:", "package:")):
+            if key.startswith(("file:", "package:", "settings:")):
                 continue
             choices.setdefault(key, dict(id=key, title=key.split(":")[-1], count=0))
         options = {k: list(v) for k, v in FIXED.items() if k != "tools"}
@@ -91,7 +92,7 @@ class Engine:
                 **details(self.scope), "known": cfg.get("known", []),
                 "remote_files": cfg.get("remote_files", []), "remote_software": cfg.get("remote_software", []),
                 "local_files": paths(self.home, [k for k in FIXED if k != "tools"]),
-                "options": options,
+                "options": options, "associations": BUNDLE_GROUPS,
                 **{k: cfg.get(k, d) for k, d in dict(events=[], pending=[], id="",
                     members=[], interval=0, last="", share_events=False, approved=[]).items()}}
 
@@ -313,8 +314,10 @@ class Engine:
             self.cfg["skipped"][p] = digest([fingerprint(self.local.get(p)), fingerprint(self.remote.get(p))])
         elif choice == "exclude":
             def exclude(scope):
-                return [k for k in scope if k != group(p) and
-                        not (k.startswith("file:") and group(k[5:]) == group(p))]
+                return [k for k in scope if k != group(p)
+                        and not (k.startswith(("package:cask/", "package:formula/")) and
+                                 BUNDLE_GROUPS.get(k.split("/", 1)[1]) == group(p))
+                        and not (k.startswith("file:") and group(k[5:]) == group(p))]
             self.configure(upload=exclude(self.cfg["upload"]), download=exclude(self.cfg["download"]))
         else:
             raise Problem("选项无效")
@@ -379,6 +382,8 @@ class Engine:
 
     def install_version(self, key, version):
         self.fetch()
-        require(key in software.selected_apps(self.cfg["download"]), "软件不在下载范围内")
+        require(key in software.selected_apps(self.cfg["download"]) or
+                (key.startswith("package:") and key in self.cfg["download"]
+                 and key in self.cfg["remote_software"]), "软件不在下载范围内")
         require(self.doc.get("versions", {}).get(key) == version, "版本已变化，请重新核验")
         return software.install_exact(self.home, key, version)

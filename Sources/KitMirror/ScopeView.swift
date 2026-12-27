@@ -33,8 +33,8 @@ struct ScopeView: View {
     private func change(_ key: String, _ active: Bool) {
         var ids = model.selection
         for path in children(key) { ids.remove("file:" + path) }
-        if active { ids.insert(key) } else { ids.remove(key) }
         model.selection = ids
+        model.choose([key], add: active)
     }
     private func changeFile(_ path: String, in key: String, _ active: Bool) {
         var ids = model.selection
@@ -43,6 +43,7 @@ struct ScopeView: View {
         }
         if active { ids.insert("file:" + path) } else { ids.remove("file:" + path) }
         model.selection = ids
+        if !active && !selected(key) { model.choose([key], add: false) }
     }
 
     private var groups: [Item] {
@@ -112,7 +113,7 @@ struct ScopeView: View {
                         model.selection.remove("tools")
                     }.buttonStyle(.link)
                 }
-                Text("按名称同步清单和识别到的配置。安装需另行确认，插件缓存不代表已启用。")
+                Text("选择已适配的软件会同时勾选应用配置，可在「应用」中细选。安装需另行确认。")
                     .font(.callout).foregroundStyle(.secondary)
                 list(empty: ids.isEmpty, message: remote ? "云端暂无匹配的软件" : "点击「预览本机软件」列出软件和插件") {
                     ForEach(ids, id: \.self) { id in packageRow(id) }
@@ -147,8 +148,8 @@ struct ScopeView: View {
         return HStack {
             Text("匹配 \(ids.count) 项 · 已选 \(count)").foregroundStyle(.secondary).monospacedDigit()
             Spacer()
-            Button("选中匹配项") { model.selection.formUnion(ids) }.disabled(ids.count == count)
-            Button("取消匹配项") { model.selection.subtract(ids) }.disabled(count == 0)
+            Button("选中匹配项") { model.choose(ids, add: true) }.disabled(ids.count == count)
+            Button("取消匹配项") { model.choose(ids, add: false) }.disabled(count == 0)
         }
     }
     @ViewBuilder private func packageRow(_ id: String) -> some View {
@@ -160,6 +161,10 @@ struct ScopeView: View {
             Text(String(parts.last ?? "")).lineLimit(2)
             Spacer()
             if let version = model.snapshot.remote_versions[id] { Text(version).font(.callout).foregroundStyle(.secondary) }
+            if let app = model.linkedApp(id) {
+                Text("含 " + (model.snapshot.catalog.first { $0.id == app }?.title ?? app) + " 配置")
+                    .font(.caption).foregroundStyle(accent)
+            }
             Text(String(parts.first ?? "")).foregroundStyle(.secondary)
             Button("预览") { model.inspect([id]) }.buttonStyle(.link)
         }.padding(.vertical, 10).padding(.horizontal, 14)

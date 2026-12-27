@@ -1,6 +1,7 @@
 """Portable software inventories. Only reviewed Homebrew names are executable."""
 import json
 import re
+import shutil
 
 from .common import atomic, home_path, pack, read_json, require, run
 
@@ -9,8 +10,10 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9@+._-]{0,100}")
 
 
 def inventory(home, preview=False):
-    formulas = run(["brew", "leaves"]).decode().splitlines()
-    casks = run(["brew", "list", "--cask", "-1"]).decode().splitlines()
+    formulas, casks = [], []
+    if shutil.which("brew"):
+        formulas = run(["brew", "leaves"]).decode().splitlines()
+        casks = run(["brew", "list", "--cask", "-1"]).decode().splitlines()
     result = {"formula": sorted(x for x in formulas if NAME.fullmatch(x)),
               "cask": sorted(x for x in casks if NAME.fullmatch(x))}
     for name, folder, pattern in (("gemini", ".gemini/extensions", "*"),

@@ -101,6 +101,33 @@ def brew_versions(home):
     return versions
 
 
+def plugin_versions(home, wanted):
+    result = {}
+    roots = {"gemini": ".gemini/extensions", "codex": ".codex/plugins/cache", "claude": ".claude/plugins/cache"}
+    for key in wanted:
+        kind, _, name = key[8:].partition("/")
+        if kind not in roots:
+            continue
+        package_id(kind, name)
+        folder = home / roots[kind] / name
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        if kind == "gemini":
+            manifest = folder / "gemini-extension.json"
+            try:
+                if manifest.is_file() and not manifest.is_symlink() and manifest.stat().st_size < 128 * 1024:
+                    v = json.loads(manifest.read_bytes()).get("version")
+                    result[key] = safe_version(v) or "unknown"
+            except (OSError, ValueError, AttributeError):
+                pass
+        else:
+            versions = [p.name for p in folder.iterdir() if not p.is_symlink() and p.is_dir() and EXACT.fullmatch(p.name)]
+            if versions:
+                result[key] = sorted(versions, key=lambda x: tuple(int(v) for v in x.split("-")[0].split(".")))[-1]
+        result.setdefault(key, "unknown")
+    return result
+
+
 def probes(home, scope, offline=False):
     if offline:
         return {}
@@ -113,6 +140,7 @@ def probes(home, scope, offline=False):
     if wanted:
         found = brew_versions(home)
         versions.update({k: found[k] for k in wanted if k in found})
+    versions.update(plugin_versions(home, [k for k in scope if k.startswith("package:")]))
     return versions
 
 
@@ -150,7 +178,7 @@ def validate_environment(doc):
     for key, value in versions.items():
         require(bool(safe_version(value)), "软件版本无效")
         if key not in TITLES:
-            require(key.startswith(("package:formula/", "package:cask/")), "软件来源无效")
+            require(key.startswith("package:"), "软件来源无效")
             kind, _, name = key[8:].partition("/")
             package_id(kind, name)
     require(isinstance(accounts, dict) and all(k in ("claude", "peaceclaude") and
@@ -170,9 +198,31 @@ def compare_versions(local, target):
     return "different"
 
 
+def brew_install(home, key, version):
+    require(key.startswith(("package:formula/", "package:cask/")) and safe_version(version)
+            and version != "unknown", "请选择已确认版本的 Homebrew 软件")
+    kind, _, name = key[8:].partition("/")
+    package_id(kind, name)
+    env = path_env(home)
+    current = brew_versions(home).get(key, "")
+    require(compare_versions(current, version) in ("missing", "upgrade"), "不降级或覆盖现有版本")
+    try:
+        info = json.loads(run(["brew", "info", "--json=v2", "--" + kind, name], env=env, timeout=90))
+        offered = (info["formulae"][0]["versions"]["stable"] if kind == "formula" else info["casks"][0]["version"])
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise Problem("无法核验 Homebrew 当前提供的版本") from None
+    require(offered == version, "Homebrew 当前未提供目标版本，请通过原发布渠道核对")
+    run(["brew", "upgrade" if current else "install", "--" + kind, name], env=env, timeout=900,
+        reason="Homebrew 安装未完成，请核对权限和软件来源")
+    require(brew_versions(home).get(key) == version, "实际安装版本与目标版本不符，请重新核对")
+    return {"installed": key}
+
+
 def install_exact(home, key, version):
     # The registry, package ID and arguments are local constants. A downloaded
     # configuration can never provide a URL, shell snippet or executable.
+    if key.startswith("package:"):
+        return brew_install(home, key, version)
     require(key in CLI and EXACT.fullmatch(version), "此软件需从原发布渠道安装并重新核对")
     env = path_env(home)
     before = cli_version(home, key)

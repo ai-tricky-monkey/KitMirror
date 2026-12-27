@@ -3,7 +3,7 @@ import json
 from .catalog import FIXED, group, valid_selection
 from .common import Problem, pack, require
 from .tools import NAME
-from .portable import PROFILE_FILE, settings_key
+from .portable import BUNDLE_GROUPS, PROFILE_FILE, settings_key
 
 KINDS = ("formula", "cask", "codex", "claude", "gemini")
 BY_FILE = {p: k for k, names in FIXED.items() if k != "tools" for p in names}
@@ -28,7 +28,13 @@ def validate_scope(values):
             require(key[5:] in BY_FILE or PROFILE_FILE.fullmatch(key[5:]), "文件不在允许列表中")
         else:
             require(valid_selection(key), "选择包含不支持的项目")
-    return sorted(set(values))
+    result = set(values)
+    for key in values:
+        if key.startswith(("package:formula/", "package:cask/")):
+            app = BUNDLE_GROUPS.get(key.split("/", 1)[1])
+            if app and not any(k.startswith("file:") and group(k[5:]) == app for k in values):
+                result.add(app)
+    return sorted(result)
 
 
 def includes(scope, path):
@@ -79,7 +85,8 @@ def expanded(scope):
     result = set(scope)
     for key in scope:
         if key.startswith(("package:formula/", "package:cask/")):
-            setting = settings_key(key.split("/", 1)[1])
+            app = key.split("/", 1)[1]
+            setting = None if app in BUNDLE_GROUPS else settings_key(app)
             if setting:
                 result.add(setting)
     return result

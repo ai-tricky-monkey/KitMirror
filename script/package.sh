@@ -38,7 +38,12 @@ codesign --force --sign - "$app"
 codesign --verify --strict --deep "$app"
 if [[ -e dist/KitMirror.app ]]; then mv dist/KitMirror.app "$stage/previous.app"; fi
 mv "$app" dist/
-ditto -c -k --keepParent dist/KitMirror.app "$stage/KitMirror-macOS.zip"
+mkdir -p "$stage/KitMirror/script"
+ditto dist/KitMirror.app "$stage/KitMirror/KitMirror.app"
+cp script/install.sh "$stage/KitMirror/script/"
+cp README.md "$stage/KitMirror/"
+cp script/Install.command "$stage/KitMirror/"
+ditto -c -k --keepParent "$stage/KitMirror" "$stage/KitMirror-macOS.zip"
 mv "$stage/KitMirror-macOS.zip" dist/
 lipo -archs dist/KitMirror.app/Contents/MacOS/KitMirror
 dist/KitMirror.app/Contents/Resources/script/kitmirror --version

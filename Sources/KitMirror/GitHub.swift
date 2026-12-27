@@ -65,6 +65,7 @@ struct GitHubSetup: View {
     private let deviceURL = URL(string: "https://github.com/login/device")!
 
     var body: some View {
+        Prerequisites()
         Panel {
             Label("1   登录 GitHub", systemImage: "person.crop.circle").font(.headline)
             if model.loggingIn {
@@ -89,11 +90,14 @@ struct GitHubSetup: View {
                         model.github = nil
                         model.run(["repositories", "--source", "cli"])
                     }
+                    if model.github == nil {
+                        Button("恢复上次登录") { model.run(["repositories", "--source", "app"]) }
+                    }
                     if let session = model.github {
                         Button("刷新列表") { model.run(["repositories", "--source", session.source]) }
                     }
                 }
-                Text("浏览器登录使用 GitHub CLI 的独立配置。授权后只列出可访问的私有仓库，登录不会上传配置。")
+                Text("使用 GitHub CLI 登录。KitMirror 使用独立的配置目录，钥匙串不可用时 GitHub CLI 可能将凭据保存在该目录。登录不会上传配置。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

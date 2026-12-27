@@ -15,7 +15,7 @@ def collect(engine, direction, check_login=False):
     upload = direction == "upload"
     applications, proofs = [], {}
     requested = software.selected_apps(active)
-    requested.update(k for k in active if k.startswith(("package:formula/", "package:cask/")))
+    requested.update(k for k in active if k.startswith("package:"))
     for key in sorted(requested):
         here, there = local.get(key, ""), remote.get(key, "")
         if not here and not there and (key in software.DESKTOP or
@@ -71,6 +71,9 @@ def summarize(engine, direction, applications):
     discrepancies = [r["path"] for r in engine.rows if r["can_download" if incoming else "can_upload"]]
     file_ok = bool(checks) and all(c["total"] and c["matched"] == c["total"] for c in checks)
     version_ok = all(a["state"] == "equal" for a in applications)
+    if not incoming:
+        # A plugin cache name with an unknown version cannot prove version parity.
+        version_ok = all(a["state"] == "equal" and a["local"] for a in applications)
     login_ok = not incoming or all(a["account"] in ("unneeded", "match") for a in applications)
     return dict(direction=direction, revision=engine.head[:10], checks=checks, applications=applications,
                 discrepancies=discrepancies, complete=bool(engine.head and file_ok and not discrepancies

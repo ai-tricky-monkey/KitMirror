@@ -39,7 +39,7 @@ class Boundaries(unittest.TestCase):
         self.assertFalse((self.home / ".kitmirror/identity.agekey").exists())
 
     def test_inventory_preview_is_ephemeral(self):
-        with patch("kitmirror.tools.run", side_effect=[b"sample-cli\n", b"sample-app\n"]):
+        with patch("kitmirror.tools.shutil.which", return_value="/opt/example/brew"), patch("kitmirror.tools.run", side_effect=[b"sample-cli\n", b"sample-app\n"]):
             plan = inventory(self.home, preview=True)
         self.assertEqual(plan["formula"], ["sample-cli"])
         self.assertFalse((self.home / ".config").exists())

@@ -49,7 +49,7 @@ def parser():
     cmds.add_parser("verify").add_argument("direction", choices=("upload", "download"))
     cmds.add_parser("account-check").add_argument("mode", choices=("on", "off"))
     exact = cmds.add_parser("install-version")
-    exact.add_argument("key", choices=("claude", "codex", "gemini"))
+    exact.add_argument("key")
     exact.add_argument("--confirm-version", required=True)
     cmds.add_parser("events").add_argument("mode", choices=["on", "off"])
     cmds.add_parser("pair").add_argument("card")

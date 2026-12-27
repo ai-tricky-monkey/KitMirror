@@ -38,7 +38,8 @@ private struct VersionRow: View {
                           success: "已检查安装版本，请重新核验下载范围。")
             }
         } message: {
-            Text("从 npm 官方仓库安装指定版本，可能运行安装脚本。保留其他渠道管理的现有命令，不自动降级。")
+            Text(item.key.hasPrefix("package:") ? "仅当 Homebrew 提供对应版本时安装。安装可能执行脚本，不自动降级。" :
+                 "从 npm 官方仓库安装指定版本，可能运行安装脚本。保留其他渠道管理的现有命令，不自动降级。")
         }
     }
 }

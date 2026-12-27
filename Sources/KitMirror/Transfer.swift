@@ -22,7 +22,8 @@ struct AppVersion: Codable, Identifiable {
          "unknown":"登录状态待检查"][account] ?? ""
     }
     var installable: Bool {
-        ["claude","gemini","codex"].contains(key) && ["upgrade","missing"].contains(state)
+        (["claude","gemini","codex"].contains(key) || key.hasPrefix("package:formula/") || key.hasPrefix("package:cask/"))
+        && ["upgrade","missing"].contains(state)
         && !remote.isEmpty && remote != "unknown"
     }
     var source: URL? {

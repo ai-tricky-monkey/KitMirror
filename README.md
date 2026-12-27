@@ -2,46 +2,42 @@
 
 在多台 Mac 之间选择性同步开发环境。菜单栏应用、命令行和 Codex Skill 共用一个引擎。每位用户拥有独立的 GitHub 私有配置仓库。软件仓库只包含代码、测试和使用说明。
 
-**首版预览** · macOS 14+ · Apple Silicon 和 Intel · 界面语言为简体中文
+**0.2.0 · macOS 14+ · Apple Silicon 和 Intel · 简体中文**
 
-## 第一次使用
+## 从发布包开始
 
-准备 Apple Command Line Tools、Git、Python 3.9+、OpenSSH、[age 1.3+](https://github.com/FiloSottile/age) 和 [GitHub CLI](https://cli.github.com/)。用 Homebrew 可安装 `brew install age gh`。仅预览本机范围不需要登录 GitHub。构建需要带 Swift 5.9 或更高版本的 Xcode。
+从 [GitHub Releases](https://github.com/ai-tricky-monkey/KitMirror/releases) 下载 `KitMirror-macOS.zip` 和 `SHA256SUMS.txt`，在同一目录用 `shasum -a 256 -c SHA256SUMS.txt` 核对。解压后可打开 `KitMirror.app`，或在解压的 KitMirror 目录用 `./script/install.sh` 安装客户端、命令行与 Codex Skill。也可使用内附的 `Install.command` 交互安装。构建使用临时签名，未做 Apple 公证。请核对下载来源，遵循所在设备的安全管理策略。
 
-```sh
-./script/package.sh
-./script/install.sh
-open "$HOME/Applications/KitMirror.app"
-```
+需要 Apple 命令行工具、Git、Python 3.9+、OpenSSH、[age 1.3+](https://github.com/FiloSottile/age) 和 [GitHub CLI](https://cli.github.com/)。离线预览和保存只需要 Python。设备设置页可检查常用工具路径，并在确认后用现有 Homebrew 安装缺少的 gh 或 age。若只装了 Apple 命令行工具，请在 Terminal 运行 `python3 --version` 核对版本。构建源代码另需 Swift 5.9 或更高版本。
 
-安装器会写入 `~/Applications/KitMirror.app`、`~/.local/bin/kitmirror` 和 `$CODEX_HOME/skills/kitmirror`（未设置时为 `~/.codex/skills/kitmirror`）。如果目标已存在会停止。升级前先退出应用并移开旧安装副本，保留 `~/.kitmirror`。应用为本地临时签名，无 Apple 公证。下载后请先核对来源和校验值。
+安装器使用 `~/Applications/KitMirror.app`、`~/.local/bin/kitmirror` 和 `$CODEX_HOME/skills/kitmirror`（未设置时为 `~/.codex/skills/kitmirror`）。退出菜单栏中的旧版后，运行 `./script/install.sh --upgrade`，上一版会在 `~/Library/Application Support/KitMirror/Previous` 下保留。如果检测到自定义 CLI 或 Skill，升级会停止。不要移除 `~/.kitmirror`。旧版单一选择会作为两份范围的初始值，首次使用请分别审查。两台 Mac 请先升级到相同版本，再开始同步。
 
-### 在本机预览
+## 场景一 · 首台 Mac 上传
 
-打开「同步范围」，选择项目后点「预览本机文件」。这只列出相对路径。打开「软件清单 → 本机预览」查看软件及缓存中的插件名称。只有点击「重新盘点本机」并确认才生成本地清单。仓库连接、配对和上传都是独立操作。
+1. 在「概览」点「先预览本机」。进入「同步范围 → 上传到云端」，选择应用后展开文件列表。点击「查看内容」可在右侧抽屉审阅文本，常见敏感行会隐藏。账号和 Shell 文件仅显示路径。过滤可能遗漏非标准格式，请在私密环境中审阅。
+2. 「软件清单 → 预览本机软件」按分类列出名称。选择已适配软件会带上应用配置，可在应用中细选。Skills 支持前缀或包含搜索，批量操作只影响当前方向的匹配项。只选中当前已有的项目，新增同前缀项目需重新审阅。
+3. 点击「保存范围」。保存只更新本机选择，未登录也会在重启后保留。未保存时暂停同步。取消勾选不会删除云端或本机文件。
+4. 在「设备与设置」登录 GitHub，或使用本机 GitHub CLI 账号。核对当前账号后选择已有空私库，或点「创建空私库」并确认名称。点「连接空私库」完成设备登记。创建、连接和发布分开执行。
+5. 点击「预览上传」，逐项检查配置、软件版本、删除项及设备。确认「加密并上传」后，客户端会重新读取 Git 快照、验证签名、比对配置并显示结果。右上角绿色云朵只代表该方向上一次核验的快照。没有可上传变更时可直接使用「核验结果 → 核验上传」。
 
-```sh
-kitmirror catalog
-kitmirror inspect codex claude gemini
-kitmirror inventory-preview
-```
+## 场景二 · 在另一台 Mac 恢复
 
-### 连接两台 Mac
-
-1. 创建一个空的 GitHub **私有**仓库，不要生成 README。在两台设备登录有权限的 GitHub CLI 账号。使用 `gh auth status` 检查当前身份。请勿将访问令牌写入命令或仓库地址。
-2. 首台设备在「设备与设置 → 第一台 Mac」输入 `OWNER/REPO`。选好同步范围并保存，预览实际路径、删除项和接收设备。确认后才会写入第一份加密快照。首次建议用虚构示例或一份低敏配置。
-3. 第二台设备点击「获取本机配对码」。通过可信渠道交给主设备，在主设备确认新设备的公开配对码并批准。配对会为新成员重新加密当前快照。第二台设备在「加入已有设备」填入同一仓库和主设备的公开配对码。
-4. 点击「比较」发现云端范围。勾选所需组并保存，再比较和拉取。定时拉取在菜单栏程序运行时生效，可选关闭、5、15、30、60 或 240 分钟。退出后停止。只有主动确认才会发布本机文件。
+1. 安装相同的发布包，使用有权访问同一私库的 GitHub 账号。选择「另一台 Mac · 已有快照」，在「设备配对」获取本机设备 ID 和公开配对码。
+2. 通过可信渠道把新设备配对码交给主设备，主设备核对后批准，并把主设备公开配对码交回新设备。批准会向新设备重新加密当前快照。设备 ID 由本机密钥确定，不使用硬件序列号。仅登录 GitHub 无法解密快照。
+3. 新设备选择同一私库，输入主设备配对码。验证成员、签名和仓库后，会列出云端项目。点「下载到本机」，独立选择要恢复的范围并保存。可用「比较」刷新远端目录。
+4. 点击「预览下载」检查本机和云端版本、缺失项及文件差异。点击「确认下载并核验」后，备份并写入无冲突配置。冲突和远端删除进入消息中心，版本变化、清单和登录状态在核验结果中单独列出。
+5. 缺失的软件需确认安装。完成安装和服务商登录后，点击「核验下载」。需要人工核对的应用保留提示，不会假定登录成功。定时下载仅在菜单栏程序运行时生效，范围与上传独立。软件安装、配对、上传、接受删除始终需要单独操作。
 
 ## 同步内容
 
 | 组 | 范围 |
 | --- | --- |
 | `codex`、`claude`、`gemini` | 应用的全局设置、指令和配置中的插件声明。Claude 包括桌面端 MCP 配置 |
+| `peaceclaude` | PeaceClaude 的外观、语言和档案下的 Claude 设置、快捷键、MCP 及规则。保留本机网络、代理、活动档案、设备指纹和会话 |
 | `agents` | 共享 MCP 声明、全局规则 |
 | `skill:名称` | 共享或工具独有的 Skill 文本和脚本。在另一台 Mac 重建同名共享引用 |
 | `profile:名称` | `~/.config/kitmirror/profiles/<名称>/` 下的 JSON、TOML、YAML 和 conf 文件。适合放选出的可移植配置 |
-| `tools` | Homebrew 软件清单、Codex 和 Claude 市场插件缓存名、Gemini 扩展名 |
+| `package:来源/名称` | Homebrew 软件和插件可逐项选择。清单按名称合并，保留未选项目。`tools` 兼容旧版整份清单 |
 | `shell` | 选定的 Zsh 启动文件和 `~/.config/kitmirror/env.sh`。这些文件可能含密钥及可执行内容 |
 | `accounts` | **整份文件**，包括 `~/.agents/.account.yaml`、阿里云默认配置和腾讯云默认配置。混有公司信息时请保持关闭 |
 
@@ -49,21 +45,37 @@ kitmirror inventory-preview
 
 用户主目录前缀会编码成可移植片段，在接收端以本机主目录还原。工具链接采用相对路径。Homebrew 目录、外部卷、自定义二进制位置和任意硬编码用户名不会自动猜测。浏览器数据、聊天历史、钥匙串、登录会话、服务商二次验证和完整应用数据库不在默认文件列表中。
 
-软件清单中的缓存名不能证明插件启用状态。安装 Homebrew 软件、Codex 或 Claude 市场插件需要逐项确认，并依赖本机已配置的可信市场。Gemini 扩展仅展示名称。当前不锁定应用版本，不自动安装升级包，不同步可执行二进制文件。
+### 版本、配置和身份
+
+- Claude、Codex、Gemini 和 PeaceClaude 分别适配实际配置路径。桌面端通过应用标识识别，CLI 通过本机版本命令识别。其他 Homebrew 包可识别 `~/.config/<软件名>/` 下命名为 config 或 settings 的 JSON、TOML、YAML、INI、conf 文件。未发现配置时会提示缺失。该规则无法覆盖任意软件的数据库、偏好 plist 和自定义路径。
+- 核验比较可移植配置内容、可执行位和共享 Skill 引用。版本按已记录值精确比较。支持从 npm 在缺失或可安全升级时安装三款 CLI 指定版本。Homebrew 安装要求当前提供版本匹配。不会自动降级、替换其他渠道管理的命令或运行未知下载链接。桌面应用可从原发布页安装，若原作者不再提供对应版本，保留差异提示。
+- 软件清单中的插件缓存不代表插件启用。安装 Codex 或 Claude 市场插件依赖本机已配置的可信市场。Gemini 扩展仅展示和检查。下载清单本身不会执行安装脚本。
+- 「核对账号」默认关闭。开启后，KitMirror 可调用本机 Claude Code 登录状态和 PeaceClaude 档案列表，生成仓库专用的账号标识摘要供已配对设备比较。摘要仅随确认后的加密快照发布，可用于关联同一账号，不能用于登录。关闭选项不清空已有摘要。Codex、Gemini 等无法核对身份的场景保留手动检查提示。若服务商要求登录、授权或二次验证，仍需在官方应用操作。KitMirror 不搬运浏览器 Cookie、系统钥匙串或整个登录目录。
+- 浏览器登录使用独立 GitHub CLI 配置目录，凭据由 [GitHub CLI 管理](https://cli.github.com/manual/gh_auth_login)。钥匙串不可用时可能回退到本地配置文件。若选择复用本机账号，账号改变后同步会暂停。GitHub 账号、KitMirror 设备授权和各软件登录分开核对。
 
 ## 命令行
 
 ```sh
-kitmirror init OWNER/REPO
-kitmirror select codex gemini skill:example    # 替换本机选择列表
-kitmirror plan                                 # 比较，更新本机待办
-kitmirror pull                                 # 备份后应用无冲突项
-kitmirror preview                              # 查看待推送范围
-kitmirror push --confirm PREVIEW_ID            # 仅在审核后使用
-kitmirror interval 30                          # 设置菜单栏拉取周期
-kitmirror events on                            # 选用加密的分设备事件分支
-kitmirror status                               # 本地状态与近 100 条事件
+kitmirror inspect codex claude gemini          # 仅路径
+kitmirror inventory-preview                    # 仅软件名称，不保存
+kitmirror scope --upload claude skill:demo --download gemini
+kitmirror scope --download file:.codex/AGENTS.md   # 只替换下载范围
+kitmirror scope --upload                       # 清空上传，保留下载
+kitmirror login                                # 在浏览器中完成 GitHub 登录
+kitmirror repositories --source app            # 只读私库列表
+kitmirror init OWNER/REPO --source app         # 首台设备连接空私库
+kitmirror plan                                 # 比较并更新本机待办
+kitmirror preview                              # 审查上传
+kitmirror push --confirm PREVIEW_ID            # 仅在确认后上传
+kitmirror download-preview                     # 审查下载
+kitmirror pull --confirm PREVIEW_ID            # 仅应用已核对下载
+kitmirror verify download                      # 重新比对当前下载范围
+kitmirror interval 30                          # 设置菜单栏下载周期
+kitmirror events on                            # 可选加密事件分支
+kitmirror status                               # 两份范围和最近活动
 ```
+
+只指定一个方向时，另一份选择保持不变。兼容命令 `select` 会同时覆盖两个方向。无参数 `pull` 会直接应用无冲突项，供用户已授权的定时下载使用。命令行默认使用当前 GitHub CLI 账号，`--source app` 使用 KitMirror 的独立登录。
 
 其他命令见 `kitmirror --help`。主设备执行 `pair PUBLIC_CARD`、`revoke DEVICE_ID`。新设备执行 `init OWNER/REPO --owner OWNER_PUBLIC_CARD`。配对只交换公钥。请通过可信渠道核对公钥归属。
 
@@ -90,7 +102,8 @@ kitmirror status                               # 本地状态与近 100 条事�
 
 ```sh
 python3 -m unittest discover -s tests -v
-./script/build_and_run.sh --verify
+./script/package.sh
+./script/install.sh
 ./script/test_app.sh
 ```
 
