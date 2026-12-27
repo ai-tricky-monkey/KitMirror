@@ -45,4 +45,4 @@ jobs:
           name: KitMirror-macOS
           path: |
             dist/KitMirror-macOS.zip
-            dist/preview.png
+            dist/*.png

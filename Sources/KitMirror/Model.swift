@@ -9,6 +9,7 @@ struct Item: Codable, Identifiable {
     var kind: String {
         if id.hasPrefix("skill:") { return "Skills" }
         if id.hasPrefix("profile:") { return "Profiles" }
+        if id.hasPrefix("settings:") || id == "tools" { return "软件清单" }
         return "应用"
     }
     var icon: String {
@@ -18,6 +19,7 @@ struct Item: Codable, Identifiable {
         case "tools": return "shippingbox.fill"
         case "agents": return "point.3.connected.trianglepath.dotted"
         case "codex": return "chevron.left.forwardslash.chevron.right"
+        case "peaceclaude": return "shield.lefthalf.filled"
         case "claude": return "sun.max.fill"
         case "gemini": return "sparkle"
         default: return kind == "Skills" ? "puzzlepiece.extension.fill" : "person.crop.square"
@@ -29,6 +31,7 @@ struct Change: Codable, Identifiable {
     let path: String
     let state: String
     let id: String
+    let can_upload, can_download: Bool?
     var needsChoice: Bool { ["conflict", "removed_cloud"].contains(state) }
     var title: String {
         ["conflict": "两端均有修改", "upload": "待推送", "download": "待拉取",
@@ -50,6 +53,16 @@ struct Snapshot: Codable {
     var catalog: [Item] = []
     var selected: [String] = []
     var approved: [String] = []
+    var upload: [String] = []
+    var download: [String] = []
+    var local_files: [String] = []
+    var remote_files: [String] = []
+    var remote_software: [String] = []
+    var known: [String] = []
+    var options: [String:[String]] = [:]
+    var github_login = ""
+    var check_accounts = false
+    var remote_versions: [String:String] = [:]
     var events: [Activity] = []
     var pending: [Change] = []
     var remote = ""
@@ -74,17 +87,21 @@ struct Review: Codable, Identifiable {
     let rows: [Change]
     let groups: [String]
     let devices: [String]
+    let checks: [FileCheck]
+    let applications: [AppVersion]
+    let conflicts: Int?
     var id: String { review }
 }
 
 private struct Reply: Codable {
     var error: String?
     var card: String?
+    var id: String?
     var restored: Int?
 }
 
 enum Command {
-    static func run(_ args: [String]) throws -> Data {
+    static func process(_ args: [String]) throws -> Process {
         guard let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
         let tool = resources.appendingPathComponent("script/kitmirror")
         let p = Process()
@@ -94,6 +111,12 @@ enum Command {
         let home = env["HOME"] ?? NSHomeDirectory()
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + home + "/.local/bin:" + home + "/.agents/bin"
         p.environment = env
+        p.standardInput = FileHandle.nullDevice
+        return p
+    }
+
+    static func run(_ args: [String]) throws -> Data {
+        let p = try process(args)
         let output = Pipe()
         p.standardOutput = output
         p.standardError = FileHandle.nullDevice
@@ -111,7 +134,25 @@ enum Command {
 @MainActor final class Model: ObservableObject {
     @Published var snapshot = Snapshot()
     @Published var packages: [String: [String]] = [:]
-    @Published var selection: Set<String> = []
+    @Published var uploads: Set<String> = []
+    @Published var downloads: Set<String> = []
+    @Published var direction = Direction.upload
+    @Published var scopeTab = "应用"
+    @Published var inventory: [String:[String]] = [:]
+    @Published var content: FilePreview?
+    @Published var cloudPreview = false
+    @Published var reviewDirection = Direction.upload
+    @Published var report: Verification?
+    @Published var stage: TransferStage?
+    @Published var github: GitHubList?
+    @Published var loginCode = ""
+    @Published var loggingIn = false
+    @Published var deviceID = ""
+    var loginTask: Process?
+    var selection: Set<String> {
+        get { direction == .upload ? uploads : downloads }
+        set { if direction == .upload { uploads = newValue } else { downloads = newValue } }
+    }
     @Published var section = "概览"
     @Published var busy = false
     @Published var error = ""
@@ -124,7 +165,41 @@ enum Command {
     private var lastCheck = Date()
     private var lastNotice = ""
     private var ticking: Timer?
-    var dirty: Bool { selection != Set(snapshot.selected) }
+    var dirty: Bool { uploads != Set(snapshot.upload) || downloads != Set(snapshot.download) }
+
+    func restoreSelections() {
+        uploads = Set(snapshot.upload)
+        downloads = Set(snapshot.download)
+    }
+
+    func saveScope() {
+        run(["scope", "--upload"] + uploads.sorted() + ["--download"] + downloads.sorted(),
+            success: "已保存到这台 Mac，尚未传输文件")
+    }
+
+    func prepare(_ flow: Direction) {
+        guard !dirty, !busy else { return }
+        if !snapshot.configured { section = "设备与设置"; return }
+        reviewDirection = flow
+        run([flow.cmd])
+    }
+
+    func openRange(_ flow: Direction, tab: String = "应用") {
+        direction = flow
+        scopeTab = tab
+        section = "同步范围"
+    }
+
+    func inspect(_ keys: [String]) {
+        cloudPreview = direction == .download && snapshot.configured && !snapshot.last.isEmpty
+        content = nil
+        run(["inspect"] + (cloudPreview ? ["--remote"] : []) + keys)
+    }
+
+    func openFile(_ path: String) {
+        content = nil
+        run(["review-file", path] + (cloudPreview ? ["--remote"] : []))
+    }
 
     init() {
         ticking = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -135,7 +210,7 @@ enum Command {
 
     func tick() {
         let interval = snapshot.interval
-        if interval > 0 && !busy && !dirty && review == nil &&
+        if interval > 0 && !snapshot.download.isEmpty && !busy && !dirty && review == nil && localFiles == nil &&
             Date().timeIntervalSince(lastCheck) >= Double(interval * 60) {
             lastCheck = Date()
             run(["pull"], success: "已完成定时拉取")
@@ -159,21 +234,33 @@ enum Command {
         run(["interval", String(value)], success: "已保存拉取频率")
     }
 
+    private func refresh() async throws {
+        let latest = try await Task.detached { try Command.run(["status"]) }.value
+        snapshot = try JSONDecoder().decode(Snapshot.self, from: latest)
+    }
+
     func run(_ args: [String], success: String = "") {
-        guard !busy else { return }
+        guard !busy && !loggingIn else { return }
         busy = true
         error = ""
         banner = ""
         let first = args.first ?? ""
+        let transfer: Direction? = first == "push" ? .upload : (first == "pull" ? .download : nil)
+        if let flow = transfer {
+            report = nil
+            stage = TransferStage(direction: flow, completed: 1, title: flow == .upload ? "加密并上传已确认的变更" : "检查云端、备份并应用配置")
+        } else if ["scope", "resolve", "install-version", "install", "plan", "verify", "restore", "account-check", "preview", "download-preview"].contains(first) {
+            report = nil
+        }
         Task {
-            defer { busy = false }
+            defer { busy = false; stage = nil }
             do {
                 let data = try await Task.detached { try Command.run(args) }.value
                 let decoder = JSONDecoder()
                 let reply = try decoder.decode(Reply.self, from: data)
                 if let err = reply.error {
                     error = err
-                    if ["push", "preview", "pull", "resolve"].contains(first) {
+                    if ["push", "preview", "pull", "resolve", "download-preview"].contains(first) {
                         section = "消息中心"
                         if let latest = try? await Task.detached(operation: { try Command.run(["status"]) }).value,
                            let state = try? decoder.decode(Snapshot.self, from: latest) { snapshot = state }
@@ -181,14 +268,31 @@ enum Command {
                     }
                     return
                 }
-                if let code = reply.card { card = code }
-                else if first == "preview" { review = try decoder.decode(Review.self, from: data) }
+                if let code = reply.card { card = code; deviceID = reply.id ?? "" }
+                else if first == "repositories" || first == "create-private" {
+                    var list = try decoder.decode(GitHubList.self, from: data)
+                    if let created = list.created {
+                        list.repositories = [created] + (github?.repositories ?? [])
+                    }
+                    github = list
+                } else if first == "verify" {
+                    report = try decoder.decode(Verification.self, from: data)
+                    section = "核验结果"
+                    try await refresh()
+                } else if first == "review-file" {
+                    content = try decoder.decode(FilePreview.self, from: data)
+                } else if first == "preview" || first == "download-preview" {
+                    reviewDirection = first == "preview" ? .upload : .download
+                    review = try decoder.decode(Review.self, from: data)
+                    try await refresh()
+                }
                 else if first == "inspect" {
                     localFiles = try decoder.decode(LocalFiles.self, from: data)
                 } else if first == "packages" || first == "inventory-preview" {
                     liveInventory = first == "inventory-preview"
                     packages = try decoder.decode([String:[String]].self, from: data)
-                } else if first == "restore" || first == "inventory" || first == "install" {
+                    if liveInventory { inventory = packages }
+                } else if first == "restore" || first == "inventory" || first == "install" || first == "install-version" {
                     if first == "inventory" {
                         liveInventory = false
                         let list = try await Task.detached { try Command.run(["packages"]) }.value
@@ -198,16 +302,27 @@ enum Command {
                     snapshot = try decoder.decode(Snapshot.self, from: latest)
                 } else {
                     snapshot = try decoder.decode(Snapshot.self, from: data)
-                    if !loaded || ["select", "resolve"].contains(first) {
-                        selection = Set(snapshot.selected)
-                    }
+                    if !loaded || ["scope", "select", "resolve", "init"].contains(first) { restoreSelections() }
                     if first == "pull" { lastCheck = Date() }
                     if !snapshot.conflicts.isEmpty { notify("有 \(snapshot.conflicts.count) 项冲突待你处理。") }
                     else { lastNotice = "" }
-                    if first == "init" { section = "同步范围" }
+                    if first == "init" { openRange(snapshot.owner ? .upload : .download) }
+                    if let flow = transfer {
+                        stage?.completed = 2
+                        stage?.title = "重新读取两端文件，核验配置和版本"
+                        let check = try await Task.detached { try Command.run(["verify", flow.rawValue]) }.value
+                        if let err = try decoder.decode(Reply.self, from: check).error {
+                            error = "传输已结束，核验未通过。" + err
+                            return
+                        }
+                        report = try decoder.decode(Verification.self, from: check)
+                        try await refresh()
+                        stage?.completed = 3
+                        if first == "push" || args.contains("--confirm") { section = "核验结果" }
+                    }
                 }
                 loaded = true
-                banner = success
+                banner = (transfer != nil && report?.complete == false) ? "传输已结束，仍有项目需要核对" : success
             } catch {
                 self.error = "无法启动同步引擎或读取结果，请检查命令行工具和安装包。"
             }

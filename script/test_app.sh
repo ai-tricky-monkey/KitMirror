@@ -6,6 +6,13 @@ test -d "$app"
 tmp="$(mktemp -d)"
 mkdir -p "$tmp/.agents/skills/demo"
 echo '# Example' > "$tmp/.agents/skills/demo/SKILL.md"
+mkdir -p "$tmp/.codex" "$tmp/.claude"
+printf 'ui_language = "English"\n' > "$tmp/.codex/config.toml"
+printf '{}\n' > "$tmp/.claude/settings.json"
+for name in demo-format demo-lint notes; do
+  mkdir -p "$tmp/.agents/skills/$name"
+  printf '# Example\n' > "$tmp/.agents/skills/$name/SKILL.md"
+done
 HOME="$tmp" "$app/Contents/Resources/script/kitmirror" status | python3 -c 'import sys,json; d=json.load(sys.stdin);assert not d["configured"] and any(x["id"]=="skill:demo" for x in d["catalog"])'
 HOME="$tmp" CODEX_HOME="$tmp/.codex" ./script/install.sh "$app"
 HOME="$tmp" "$tmp/.local/bin/kitmirror" --version
@@ -16,5 +23,8 @@ if HOME="$tmp" CODEX_HOME="$tmp/.codex" ./script/install.sh "$app"; then
 fi
 open -n -W --env "HOME=$tmp" "$app" --args --kitmirror-smoke
 test -s "$tmp/KitMirror-preview.png"
-cp "$tmp/KitMirror-preview.png" dist/preview.png
+for name in preview skills scope setup; do
+  test -s "$tmp/KitMirror-$name.png"
+  cp "$tmp/KitMirror-$name.png" "dist/$name.png"
+done
 sips -g pixelWidth -g pixelHeight dist/preview.png

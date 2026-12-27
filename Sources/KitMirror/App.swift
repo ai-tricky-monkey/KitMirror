@@ -11,7 +11,7 @@ let mintInk = Color(red: 0.10, green: 0.58, blue: 0.45)
     var body: some Scene {
         Window("KitMirror", id: "main") {
             Dashboard().environmentObject(model)
-                .frame(minWidth: 900, minHeight: 625)
+                .frame(minWidth: 970, minHeight: 670)
                 .tint(accent)
                 .onAppear { NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)
                     if CommandLine.arguments.contains("--kitmirror-smoke") {
@@ -24,20 +24,32 @@ let mintInk = Color(red: 0.10, green: 0.58, blue: 0.45)
                             view.cacheDisplay(in: view.bounds, to: rep)
                             let url = URL(fileURLWithPath: home).appendingPathComponent("KitMirror-preview.png")
                             try? rep.representation(using: .png, properties: [:])?.write(to: url, options: .withoutOverwriting)
-                            NSApp.terminate(nil)
+                            model.openRange(.upload)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                                saveView(view, at: home, name: "scope")
+                                model.openRange(.download, tab: "Skills")
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                                    saveView(view, at: home, name: "skills")
+                                    model.section = "设备与设置"
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                                        saveView(view, at: home, name: "setup")
+                                        NSApp.terminate(nil)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
         }
-        .defaultSize(width: 1000, height: 710)
+        .defaultSize(width: 1060, height: 745)
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandMenu("同步") {
-                Button("立即拉取") { model.run(["pull"], success: "已完成拉取") }
-                    .keyboardShortcut("r").disabled(!model.snapshot.configured || model.busy || model.dirty)
-                Button("预览推送") { model.run(["preview"]) }
+                Button("预览下载") { model.prepare(.download) }
+                    .keyboardShortcut("r").disabled(!model.snapshot.configured || model.busy || model.loggingIn || model.dirty)
+                Button("预览上传") { model.prepare(.upload) }
                     .keyboardShortcut("p", modifiers: [.command, .shift])
-                    .disabled(!model.snapshot.configured || model.busy || model.dirty)
+                    .disabled(!model.snapshot.configured || model.busy || model.loggingIn || model.dirty)
             }
         }
         MenuBarExtra("KitMirror", systemImage: model.snapshot.conflicts.isEmpty
@@ -45,11 +57,18 @@ let mintInk = Color(red: 0.10, green: 0.58, blue: 0.45)
             Text(model.snapshot.configured ? model.snapshot.remote : "尚未连接私有仓库")
             Button("显示 KitMirror") { show("概览") }
             Button("消息中心 · \(model.snapshot.conflicts.count) 项待处理") { show("消息中心") }
-            Button("立即拉取") { model.run(["pull"], success: "已完成拉取") }
-                .disabled(!model.snapshot.configured || model.busy || model.dirty)
+            Button("预览下载") { model.prepare(.download) }
+                .disabled(!model.snapshot.configured || model.busy || model.loggingIn || model.dirty)
             Divider()
             Button("退出 KitMirror") { NSApp.terminate(nil) }.keyboardShortcut("q")
         }
+    }
+
+    private func saveView(_ view: NSView, at home: String, name: String) {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(4) }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let url = URL(fileURLWithPath: home).appendingPathComponent("KitMirror-" + name + ".png")
+        try? rep.representation(using: .png, properties: [:])?.write(to: url, options: .withoutOverwriting)
     }
 
     private func show(_ section: String) {
@@ -84,7 +103,7 @@ struct Dashboard: View {
     @EnvironmentObject private var model: Model
     private let tabs = [("概览","square.grid.2x2"), ("同步范围","checklist"),
                         ("软件清单","shippingbox"), ("消息中心","tray"), ("活动记录","clock.arrow.circlepath"),
-                        ("设备与设置","slider.horizontal.3")]
+                        ("核验结果","checkmark.seal"), ("设备与设置","slider.horizontal.3")]
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 7) {
@@ -127,12 +146,20 @@ struct Dashboard: View {
                     Text(model.section).font(.system(size: 26, weight: .bold))
                     Spacer()
                     if model.busy { ProgressView().controlSize(.small) }
+                    CloudBadge()
                     if model.snapshot.configured {
                         Button("比较") { model.run(["plan"], success: "已比较，请查看消息中心") }
-                        Button("立即拉取") { model.run(["pull"], success: "已完成拉取") }
-                        Button("预览推送") { model.run(["preview"]) }.buttonStyle(.borderedProminent)
+                        Button("预览下载") { model.prepare(.download) }
+                        Button("预览上传") { model.prepare(.upload) }.buttonStyle(.borderedProminent)
                     }
-                }.controlSize(.large).disabled(model.busy || model.dirty)
+                }.controlSize(.large).disabled(model.busy || model.loggingIn || model.dirty)
+                if let stage = model.stage {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(stage.title).font(.callout)
+                        ProgressView(value: Double(stage.completed), total: Double(stage.total))
+                            .accessibilityLabel(stage.title)
+                    }
+                }
                 if model.dirty && model.section != "同步范围" {
                     Button("同步范围尚未保存，返回检查") { model.section = "同步范围" }.buttonStyle(.link)
                 }
@@ -149,72 +176,11 @@ struct Dashboard: View {
                     case "软件清单": Software()
                     case "消息中心": Inbox()
                     case "活动记录": ActivityView()
+                    case "核验结果": VerificationView()
                     default: ScrollView { Overview() }
                     }
                 }.disabled(model.busy).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }.padding(30).background(Color(nsColor: .windowBackgroundColor))
+            }.padding(24).background(Color(nsColor: .windowBackgroundColor))
         }.sheet(item: $model.review) { review in ReviewSheet(review: review).environmentObject(model) }
-    }
-}
-
-struct Overview: View {
-    @EnvironmentObject private var model: Model
-    var body: some View {
-        let s = model.snapshot
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                VStack(alignment: .leading, spacing: 11) {
-                    Label(s.configured ? "私有仓库" : "初次使用", systemImage: "lock.fill")
-                        .font(.subheadline.bold()).opacity(0.84)
-                    Text(s.configured ? s.remote : "把熟悉的工作环境带到新 Mac")
-                        .font(.title.bold()).textSelection(.enabled)
-                    Text(s.configured ? (s.last.isEmpty ? "等待首次同步" : "最近版本  " + String(s.last.prefix(10))) :
-                         "按需选择配置，确认后才会上传加密快照。")
-                        .opacity(0.9)
-                    Button(s.configured ? "管理同步范围" : "连接私有仓库") {
-                        model.section = s.configured ? "同步范围" : "设备与设置"
-                    }.buttonStyle(.borderedProminent).tint(.white).foregroundStyle(accent)
-                        .controlSize(.large).padding(.top, 7)
-                }
-                Spacer()
-                Image(systemName: "laptopcomputer.and.arrow.down")
-                    .font(.system(size: 70, weight: .light)).opacity(0.72).accessibilityHidden(true)
-            }.padding(26).foregroundStyle(.white)
-                .background(LinearGradient(colors: [Color(red: 0.13, green: 0.23, blue: 0.53), accent],
-                           startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 18))
-            HStack(spacing: 12) {
-                metric("已选范围", s.selected.count, "checklist", accent, "同步范围")
-                metric("待处理冲突", s.conflicts.count, "tray", .orange, "消息中心")
-                metric("已配对设备", s.members.count, "laptopcomputer", mintInk, "设备与设置")
-            }
-            Panel {
-                Text(s.configured ? "同步状态" : "在两台 Mac 上开始").font(.headline)
-                if s.configured {
-                    Label("本机有 \(s.outgoing.count) 个文件待推送", systemImage: "arrow.up.circle")
-                    Label(s.interval == 0 ? "手动拉取" : "每 \(s.interval) 分钟自动拉取",
-                          systemImage: "arrow.triangle.2.circlepath")
-                    if let event = s.events.first {
-                        Text("上次操作  " + Date(timeIntervalSince1970: Double(event.time)).formatted())
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Label("第一台 Mac 连接空的私有仓库，选择配置并预览。", systemImage: "1.circle")
-                    Label("第二台 Mac 生成配对码，由第一台确认。", systemImage: "2.circle")
-                    Label("两台设备各自选择范围，定时或手动拉取。", systemImage: "3.circle")
-                    Button("查看本机发现的 \(s.catalog.filter { $0.kind == "Skills" }.count) 个 Skill") {
-                        model.section = "同步范围"
-                    }.buttonStyle(.link)
-                }
-            }
-        }
-    }
-
-    func metric(_ title: String, _ number: Int, _ icon: String, _ color: Color, _ target: String) -> some View {
-        Button { model.section = target } label: {
-            Panel {
-                HStack { Label(title, systemImage: icon).foregroundStyle(color); Spacer() }
-                Text("\(number)").font(.title.bold().monospacedDigit())
-            }
-        }.buttonStyle(.plain)
     }
 }
