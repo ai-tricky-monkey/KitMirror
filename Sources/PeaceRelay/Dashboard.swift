@@ -84,6 +84,16 @@ private struct Sidebar: View {
     @FocusState private var focused: Bool
     @Namespace private var selection
 
+    // The first window must not wait for the system icon service. Use a
+    // small rendition from our own icon set and decode it only once.
+    private static let mark: Image = {
+        guard let url = Bundle.main.url(forResource: "SidebarIcon", withExtension: "png"),
+              let icon = NSImage(contentsOf: url) else {
+            return Image(systemName: "arrow.left.arrow.right.square.fill")
+        }
+        return Image(nsImage: icon)
+    }()
+
     private static let order = ["概览", "应用", "软件清单", "Skills", "Profiles",
                                 "消息中心", "活动记录", "核验结果", "软件管理", "设备与设置"]
     private var current: String { model.section == "同步范围" ? model.scopeTab : model.section }
@@ -181,7 +191,7 @@ private struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 33, height: 33)
+                Self.mark.resizable().interpolation(.high).frame(width: 33, height: 33)
                     .accessibilityHidden(true)
                 Text("PeaceRelay").font(.system(size: 16, weight: .semibold))
             }.padding(.leading, 14).padding(.top, 8).padding(.bottom, 9)

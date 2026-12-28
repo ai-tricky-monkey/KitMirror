@@ -14,6 +14,12 @@ let warningInk = statusInk(light: (0.63, 0.31, 0.04), dark: (1, 0.72, 0.37))
 @MainActor final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     weak var model: Model?
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if CommandLine.arguments.contains("--peacerelay-smoke") {
+            FileHandle.standardError.write(Data("[PeaceRelay UI] AppKit launching\n".utf8))
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         if CommandLine.arguments.contains("--peacerelay-smoke") {
             FileHandle.standardError.write(Data("[PeaceRelay UI] AppKit ready\n".utf8))
@@ -47,6 +53,12 @@ let warningInk = statusInk(light: (0.63, 0.31, 0.04), dark: (1, 0.72, 0.37))
     )
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+
+    init() {
+        if CommandLine.arguments.contains("--peacerelay-smoke") {
+            FileHandle.standardError.write(Data("[PeaceRelay UI] SwiftUI app initialized\n".utf8))
+        }
+    }
 
     private var canPreview: Bool {
         model.snapshot.configured && !model.busy && !model.loggingIn && !model.dirty &&

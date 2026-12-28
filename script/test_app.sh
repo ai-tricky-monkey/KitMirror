@@ -5,6 +5,7 @@ app="$PWD/dist/PeaceRelay.app"
 test -d "$app"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = PeaceRelay
+test -s "$app/Contents/Resources/SidebarIcon.png"
 test "$("$app/Contents/Resources/script/peacerelay" --version)" = "PeaceRelay $version"
 # Foundation may use Darwin's per-user directory even if the shell has
 # overridden TMPDIR. The signed fixture runner accepts only this same root.
@@ -66,7 +67,7 @@ PYTHONPATH="$app/Contents/Resources" python3 -B tests/ui_fixture.py "$tmp/PeaceR
 # does not propagate the app's assertion failure to the calling shell.
 echo "Launching signed bundle for UI checks"
 TMPDIR="$native_tmp" HOME="$tmp" CODEX_HOME="$tmp/.codex" PEACERELAY_UI_FIXTURE="$tmp" \
-  "$tmp/release/PeaceRelay/PeaceRelay.app/Contents/MacOS/PeaceRelay" --peacerelay-smoke &
+  "$tmp/release/PeaceRelay/PeaceRelay.app/Contents/MacOS/PeaceRelay" --peacerelay-smoke -ApplePersistenceIgnoreState YES &
 launch=$!
 stop_fixture() {
   if [[ -n "$launch" ]] && kill -0 "$launch" 2>/dev/null; then
@@ -85,6 +86,17 @@ for name in preview scope software scanning appearance appearance-dark theme-sca
   if [[ ! -s "$shot" ]]; then
     if kill -0 "$launch" 2>/dev/null; then
       echo "UI test timeout waiting for $name" >&2
+      # Only inspect our own fixture process on a hosted runner. Never
+      # publish a sample, file names, process arguments or environment.
+      if [[ "${GITHUB_ACTIONS:-}" == true ]] &&
+         /usr/bin/sample "$launch" 1 10 -file "$tmp/fixture.sample" >/dev/null 2>&1; then
+        awk '/Call graph:/ {inside=1; next}
+             inside && /Thread_/ && ++threads>1 {exit}
+             inside && match($0, /(\[[[:alnum:]_.$: +()-]+\]|[[:alnum:]_.$:]+) \(in (AppKit|IconServices|SwiftUI|SwiftUICore|CoreFoundation|Foundation|PeaceRelay|LaunchServices|HIToolbox|WindowServer|SkyLight|Metal|libdispatch.dylib|libsystem_kernel.dylib)\)/) {
+                 print "UI main thread: " substr($0,RSTART,RLENGTH)
+                 if (++frames == 48) exit
+             }' "$tmp/fixture.sample" || true
+      fi
     else
       result=0
       wait "$launch" || result=$?

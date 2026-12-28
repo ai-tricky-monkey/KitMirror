@@ -28,6 +28,7 @@ if any(p != Path("/") and os.fsencode(str(p) + "/") in binary for p in roots):
 PY
 swift script/Icon.swift "$stage/Icon.iconset"
 iconutil -c icns -o "$out/Resources/Icon.icns" "$stage/Icon.iconset"
+cp "$stage/Icon.iconset/icon_128x128.png" "$out/Resources/SidebarIcon.png"
 cp kitmirror/*.py "$out/Resources/kitmirror/"
 cp script/peacerelay "$out/Resources/script/"
 if [[ -f skill/peacerelay/SKILL.md ]]; then cp skill/peacerelay/SKILL.md "$out/Resources/skill/"; fi
