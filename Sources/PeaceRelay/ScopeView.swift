@@ -2,7 +2,8 @@ import SwiftUI
 import AppKit
 
 struct ScopeView: View {
-    @EnvironmentObject private var model: Model
+    @Environment(\.relay) private var style
+    @Environment(Model.self) private var model
 
     var body: some View {
         let key = model.filterKey
@@ -17,20 +18,20 @@ struct ScopeView: View {
                 Divider()
                 if model.selection.contains("tools") && model.scopeTab == "软件清单" {
                     Button("已选择旧版整份清单 · 改为逐项选择") {
-                        model.selection.remove("tools")
-                    }.buttonStyle(.link).padding(8)
+                        model.choose(["tools"], add: false)
+                    }.buttonStyle(RelayLinkStyle()).padding(8)
                 }
                 if rows.ids.isEmpty {
-                    NoResults(filter: filter)
+                    NoResults(filter: filter).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ScopeList(results: rows, filter: filter)
+                    ScopeList(results: rows, position: preferences.position(for: key), filter: filter)
                         .id(key)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Color(nsColor: .controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.09)))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(style.outline))
             .padding(.horizontal, 20)
             ScopeFooter()
         }
@@ -38,7 +39,7 @@ struct ScopeView: View {
 }
 
 private struct ScopeBar: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     @Binding var filter: ScopeFilter
     private var localSoftware: Bool { model.scopeTab == "软件清单" && !model.browsingCloud }
     private var placeholder: String {
@@ -76,7 +77,7 @@ private struct ScopeBar: View {
 }
 
 struct ScanControl: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     var fromManager = false
 
     var body: some View {
@@ -101,7 +102,7 @@ struct ScanControl: View {
 }
 
 private struct ScopeListHeader: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     let results: ScopeResults
     let filter: ScopeFilter
 
@@ -118,14 +119,23 @@ private struct ScopeListHeader: View {
                 Text("展开可选择单个文件").foregroundStyle(.secondary)
             } else if !results.ids.isEmpty {
                 Button("选中匹配项") { model.choose(results.unchecked, add: true) }
-                    .disabled(results.unchecked.isEmpty)
+                    .disabled(!model.canEditScope || results.unchecked.isEmpty)
                 Divider().frame(height: 12)
                 Button("取消匹配项") { model.choose(results.ids, add: false) }
-                    .disabled(results.checkedCount == 0)
+                    .disabled(!model.canEditScope || results.checkedCount == 0)
             }
+            Divider().frame(height: 14)
+            HStack(spacing: 2) {
+                Button { model.undoSelection() } label: {
+                    Image(systemName: "arrow.uturn.backward").frame(width: 26, height: 25).contentShape(Rectangle())
+                }.accessibilityLabel("撤销选择").help("撤销上次" + model.direction.title + "范围的更改").disabled(!model.canUndo)
+                Button { model.redoSelection() } label: {
+                    Image(systemName: "arrow.uturn.forward").frame(width: 26, height: 25).contentShape(Rectangle())
+                }.accessibilityLabel("重做选择").help("重做" + model.direction.title + "范围的更改").disabled(!model.canRedo)
+            }
+            .buttonStyle(RelayButtonStyle(highlight: true))
         }
-        .disabled(!model.canEditScope)
-        .buttonStyle(.link)
+        .buttonStyle(RelayLinkStyle())
         .font(.callout).monospacedDigit()
         .padding(.horizontal, 16).frame(height: 37)
         .background(.primary.opacity(0.025))
@@ -133,7 +143,7 @@ private struct ScopeListHeader: View {
 }
 
 private struct NoResults: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     @Binding var filter: ScopeFilter
     @State private var copied = false
 
@@ -181,12 +191,13 @@ private struct NoResults: View {
 }
 
 private struct ScopeFooter: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     private var info: String {
         if !model.scanIssue.isEmpty && model.scopeTab == "软件清单" && !model.browsingCloud {
             return model.scanIssue + "请刷新重试。"
         }
-        if let draft = model.draftDescription { return draft + "。保存只更新这台 Mac 上的范围。" }
+        if model.savingScope { return "正在保存，可以继续选择" }
+        if let draft = model.draftDescription { return draft + "，保存不会传输文件。" }
         if model.direction == .download && !model.browsingCloud { return "暂按本机目录选择，连接云端快照后可查看远端项目。" }
         if !model.banner.isEmpty && (model.report == nil || model.badgeReport != nil) { return model.banner }
         if model.scopeTab == "软件清单" && !model.browsingCloud && model.lastScan == nil && !model.scanning {
@@ -200,7 +211,9 @@ private struct ScopeFooter: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
-                    if model.dirty {
+                    if model.savingScope {
+                        ProgressView().controlSize(.mini).accessibilityLabel("正在保存")
+                    } else if model.dirty {
                         Circle().fill(.orange).frame(width: 6, height: 6)
                             .accessibilityLabel("未保存")
                     }
@@ -214,9 +227,10 @@ private struct ScopeFooter: View {
                 model.inspect(model.selection.sorted())
             }.disabled(model.selection.isEmpty || model.busy || model.loggingIn)
             Button("取消更改") { model.restoreSelections() }
-                .disabled(!model.dirty || !model.canEditScope).help("撤销两个方向尚未保存的修改")
+                .disabled(!model.dirty || !model.canEditScope || model.busy)
+                .help("放弃两个方向尚未保存的修改")
             Button("保存范围") { model.saveScope() }
-                .buttonStyle(.borderedProminent).disabled(!model.dirty || !model.canEditScope)
+                .buttonStyle(.borderedProminent).disabled(!model.dirty || !model.canEditScope || model.busy)
                 .help("保存两个方向的选择到这台 Mac  ⌘S")
         }.padding(.horizontal, 21).frame(minHeight: 72)
     }

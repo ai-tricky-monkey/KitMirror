@@ -11,10 +11,31 @@ enum ScopeFileSummary {
     }
 }
 
+/// Publish the index and the snapshot as a single coherent value. Building a
+/// fresh index can involve thousands of localized comparisons.
+struct IndexedScope {
+    let snapshot: Snapshot
+    let catalog: ScopeCatalog
+
+    init(_ snapshot: Snapshot, replacing previous: IndexedScope? = nil) {
+        self.snapshot = snapshot
+        let unchanged = previous?.snapshot.catalog == snapshot.catalog
+        catalog = ScopeCatalog(snapshot, reusing: unchanged ? previous?.catalog : nil)
+    }
+
+    static func decode(_ data: Data, replacing previous: IndexedScope) async throws -> IndexedScope {
+        try await Task.detached(priority: .userInitiated) {
+            let snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
+            return IndexedScope(snapshot, replacing: previous)
+        }.value
+    }
+}
+
 /// Build natural ordering and membership sets once per snapshot, not on a keystroke.
 struct ScopeCatalog {
     let byKind: [String: [Item]]
     let titles: [String: String]
+    let searchNames: [String: String]
     let local: Set<String>
     let cloud: Set<String>
     let known: Set<String>
@@ -22,10 +43,28 @@ struct ScopeCatalog {
     let savedUploads: Set<String>
     let savedDownloads: Set<String>
 
-    init(_ snapshot: Snapshot) {
-        let items = snapshot.catalog.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        byKind = Dictionary(grouping: items, by: \.kind)
-        titles = Dictionary(items.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+    init(_ snapshot: Snapshot, reusing previous: ScopeCatalog? = nil) {
+        if let previous {
+            byKind = previous.byKind
+            titles = previous.titles
+            searchNames = previous.searchNames
+        } else {
+            let order = ["claude", "codex", "gemini", "peaceclaude", "agents", "shell", "accounts"]
+            var groups = Dictionary(grouping: snapshot.catalog, by: \.kind)
+            for key in groups.keys {
+                groups[key]?.sort { a, b in
+                    if key == "应用" {
+                        let x = order.firstIndex(of: a.id) ?? order.count
+                        let y = order.firstIndex(of: b.id) ?? order.count
+                        if x != y { return x < y }
+                    }
+                    return a.title.localizedStandardCompare(b.title) == .orderedAscending
+                }
+            }
+            byKind = groups
+            titles = Dictionary(snapshot.catalog.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+            searchNames = titles.mapValues { $0.lowercased() }
+        }
         local = Set(snapshot.local_files)
         cloud = Set(snapshot.remote_files)
         known = Set(snapshot.known)
@@ -50,6 +89,9 @@ struct ScopeFilter: Equatable {
     var selectedOnly = false
     var category = "全部"
     var expanded: Set<String> = []
+    func sameQuery(as other: Self) -> Bool {
+        search == other.search && prefix == other.prefix && selectedOnly == other.selectedOnly && category == other.category
+    }
     var hasFilters: Bool { !search.isEmpty || selectedOnly || category != "全部" }
 
     mutating func clear() {
@@ -63,11 +105,29 @@ struct ScopeFilter: Equatable {
 /// sidebar detour never commits a draft, changes its direction or loses a search.
 @Observable final class ScopePreferences {
     private var filters: [String: ScopeFilter] = [:]
+    @ObservationIgnored private var positions: [String: ScopePosition] = [:]
+
+    func position(for key: String) -> ScopePosition {
+        if let value = positions[key] { return value }
+        let value = ScopePosition()
+        positions[key] = value
+        return value
+    }
 
     subscript(_ key: String) -> ScopeFilter {
         get { filters[key] ?? ScopeFilter() }
-        set { filters[key] = newValue }
+        set {
+            let old = filters[key] ?? ScopeFilter()
+            guard old != newValue else { return }
+            if !old.sameQuery(as: newValue) { positions[key]?.top = nil }
+            filters[key] = newValue
+        }
     }
+}
+
+/// The scrolling binding doesn't invalidate the filter or the enclosing page.
+@Observable final class ScopePosition {
+    var top: String?
 }
 
 struct ScopeResults {
@@ -87,7 +147,7 @@ struct ScopeResults {
         let prefix = tab == "Skills" && filter.prefix
         func matches(_ name: String) -> Bool {
             guard !term.isEmpty else { return true }
-            return prefix ? name.lowercased().hasPrefix(term) : name.lowercased().contains(term)
+            return prefix ? name.hasPrefix(term) : name.contains(term)
         }
         let options = model.snapshot.options
         func isSelected(_ id: String) -> Bool {
@@ -96,7 +156,7 @@ struct ScopeResults {
         if tab == "软件清单" {
             if ["全部", "应用"].contains(filter.category) {
                 groups = (index.byKind["应用"] ?? []).filter { app in
-                    guard ScopeCatalog.apps.contains(app.id), matches(app.title) else { return false }
+                    guard ScopeCatalog.apps.contains(app.id), matches(index.searchNames[app.id] ?? "") else { return false }
                     if isSelected(app.id) { return true }
                     return !filter.selectedOnly && (!model.appVersions(app.id, remote: remote).isEmpty ||
                         (options[app.id] ?? []).contains(where: paths.contains))
@@ -107,11 +167,11 @@ struct ScopeResults {
             packages = choices.filter { id in
                 (filter.category == "全部" || id.hasPrefix("package:" + filter.category + "/"))
                     && (!filter.selectedOnly || selected.contains(id))
-                    && matches(String(id.dropFirst(8)))
+                    && matches(id.dropFirst(8).lowercased())
             }.sorted()
         } else {
             groups = (index.byKind[tab] ?? []).filter { item in
-                guard matches(item.title) else { return false }
+                guard matches(index.searchNames[item.id] ?? "") else { return false }
                 if isSelected(item.id) { return true }
                 if filter.selectedOnly { return false }
                 return tab == "应用" || (remote ? index.known.contains(item.id) : item.count > 0)

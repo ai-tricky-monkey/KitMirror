@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct CloudBadge: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     var body: some View {
         if !model.snapshot.configured {
             Label("仅限本机", systemImage: "icloud.slash").foregroundStyle(.secondary).font(.callout)
@@ -9,7 +9,7 @@ struct CloudBadge: View {
             let title = report.direction.title + (report.complete ? "已核验" : "待核对")
             Button { model.section = "核验结果" } label: {
                 Label(title, systemImage: report.complete ? "checkmark.icloud.fill" : "exclamationmark.icloud")
-                    .font(.callout.weight(.medium)).foregroundStyle(report.complete ? mintInk : Color.orange)
+                    .font(.callout.weight(.medium)).foregroundStyle(report.complete ? mintInk : warningInk)
             }.buttonStyle(.plain).help("上次核验的快照 " + report.revision)
         } else {
             let state = model.dirty ? "未保存" : "待核验"
@@ -21,114 +21,165 @@ struct CloudBadge: View {
 }
 
 struct Overview: View {
-    @EnvironmentObject private var model: Model
-    private var s: Snapshot { model.snapshot }
-    private var skillSummary: String {
-        let local = model.catalog.byKind["Skills"]?.filter { $0.count > 0 }.count ?? 0
-        guard s.configured, !s.last.isEmpty else { return "本机发现 \(local) 个 Skill" }
-        let remote = model.catalog.known.filter { $0.hasPrefix("skill:") }.count
-        return "本机 \(local) 个 Skill  ·  云端快照 \(remote) 个"
+    @Environment(\.relay) private var style
+    @Environment(Model.self) private var model
+    private var state: Snapshot { model.snapshot }
+    private var incomplete: Bool { model.badgeReport?.complete == false }
+    private var needsChoice: Bool { !state.conflicts.isEmpty }
+    private var title: String {
+        if needsChoice { return "\(state.conflicts.count) 项差异需要处理" }
+        if !state.configured { return "让新 Mac 用上熟悉的配置" }
+        if model.dirty { return "有尚未保存的选择" }
+        if incomplete { return "还有项目需要核对" }
+        if let report = model.badgeReport { return "上次" + report.direction.title + "已核验" }
+        return state.last.isEmpty ? "准备首次上传" : "已连接私有仓库"
+    }
+    private var description: String {
+        if needsChoice { return "先在消息中心处理每个冲突，再继续同步。" }
+        if !state.configured { return "可以先在本机查看和选择内容。只有确认上传后，才会将加密配置写入 GitHub 私库。" }
+        if let text = model.draftDescription { return text + "。保存不会传输文件。" }
+        return state.remote + (state.owner ? "  ·  主设备" : "  ·  已配对")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            HStack(alignment: .center, spacing: 16) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable().frame(width: 76, height: 76).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(s.configured ? s.remote : "在多台 Mac 间共享配置")
-                        .font(.title2.bold()).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
-                    Text(s.configured
-                         ? (s.owner ? "主设备 · 可批准其他 Mac 加入" : "已配对 · 可以从云端恢复配置")
-                         : "先在本机查看软件、配置和 Skills。确认上传后，才会写入私有仓库。")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text(title).font(.system(size: 22, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                    Text(description).foregroundStyle(.secondary)
+                        .lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    HStack(spacing: 12) { actions }.padding(.top, 5)
                 }
-                Spacer(minLength: 8)
-                Button(s.configured ? "管理设备" : "登录 GitHub") {
-                    model.section = "设备与设置"
-                }.controlSize(.large).buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                RelayIllustration()
             }
-            if !s.conflicts.isEmpty {
-                Button {
-                    model.section = "消息中心"
-                } label: {
-                    HStack {
-                        Label("有 \(s.conflicts.count) 项冲突需要处理", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        Spacer()
-                        Label("消息中心", systemImage: "chevron.right").labelStyle(.titleOnly)
-                        Image(systemName: "chevron.right").font(.caption)
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain)
+            .padding(.horizontal, 23).padding(.vertical, 19)
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(LinearGradient(colors: [style.accent.opacity(0.025), style.accent.opacity(0.15)],
+                                         startPoint: .leading, endPoint: .trailing))
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(style.outline, lineWidth: 0.7)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("这台 Mac 上的内容").font(.headline)
+                LocalLibrary()
             }
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("同步范围").font(.headline)
                     Spacer()
-                    Text(skillSummary).font(.callout).foregroundStyle(.secondary)
+                    Text("两个方向独立选择").font(.callout).foregroundStyle(.secondary)
                 }
-                Panel {
-                    scopeRow(.upload, s.upload.count, "选择可从这台 Mac 上传的软件与配置。")
-                    Divider().padding(.leading, 42)
-                    scopeRow(.download, s.download.count, "只恢复这台 Mac 需要的项目。")
+                Panel(padding: 6, spacing: 0) {
+                    flowRow(.upload, model.uploads.count, model.uploads != model.catalog.savedUploads)
+                    Divider().padding(.leading, 58)
+                    flowRow(.download, model.downloads.count, model.downloads != model.catalog.savedDownloads)
                 }
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                Text(s.configured ? "传输与核验" : "连接另一台 Mac").font(.headline)
-                Panel {
-                    if s.configured {
-                        ForEach(Direction.allCases) { flow in
-                            if flow == .download { Divider() }
-                            HStack {
-                                Label(flow == .upload ? "检查文件和授权设备" : "核对版本和缺失的软件",
-                                      systemImage: flow == .upload ? "lock.icloud" : "arrow.down.doc")
-                                Spacer()
-                                Button("预览" + flow.title) { model.prepare(flow) }
-                                    .disabled(model.dirty || model.loggingIn || model.busy)
-                            }
-                        }
-                        Divider()
-                        HStack {
-                            Label(s.interval == 0 ? "仅手动下载" : "菜单栏运行时每 \(s.interval) 分钟下载一次",
-                                  systemImage: "clock").foregroundStyle(.secondary)
-                            Spacer()
-                            Button("查看核验结果") { model.section = "核验结果" }
-                        }
-                    } else {
-                        instruction(1, "在这台 Mac 选择并保存范围，登录 GitHub，连接空私库。")
-                        instruction(2, "预览上传，核对配置和设备后确认加密上传。")
-                        instruction(3, "在另一台 Mac 选择同一私库，完成配对，再预览下载。")
-                    }
-                }
-                if !s.configured {
-                    Label("两台 Mac 可以选择不同范围。账号与 Shell 文件默认关闭。", systemImage: "lock")
-                        .foregroundStyle(.secondary).font(.callout)
+                if state.configured {
+                    HStack {
+                        Label(state.interval == 0 ? "仅手动下载" : "应用运行时每 \(state.interval) 分钟下载",
+                              systemImage: "clock").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("核验结果") { model.section = "核验结果" }.buttonStyle(RelayLinkStyle())
+                        Button("管理设备") { model.section = "设备与设置" }.buttonStyle(RelayLinkStyle())
+                    }.font(.callout)
+                } else {
+                    Label("账号和 Shell 默认不选。可以在「设备与设置」配对另一台 Mac。", systemImage: "lock")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-        }.frame(maxWidth: 850)
+        }
+        .frame(maxWidth: 880).frame(maxWidth: .infinity)
     }
 
-    private func instruction(_ step: Int, _ description: String) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: "\(step).circle").font(.title3).foregroundStyle(.secondary)
-            Text(description).fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var actions: some View {
+        if needsChoice {
+            Button("去消息中心") { model.section = "消息中心" }.buttonStyle(.borderedProminent)
+        } else if model.dirty {
+            Button("继续选择") { model.section = "同步范围" }.buttonStyle(.borderedProminent)
+            Button("保存范围") { model.saveScope() }.disabled(!model.canEditScope || model.busy)
+        } else if !state.configured {
+            Button(model.github == nil ? "登录 GitHub" : "选择私有仓库") { model.section = "设备与设置" }
+                .buttonStyle(.borderedProminent)
+            Button("先预览本机") { model.openRange(.upload) }
+        } else if incomplete {
+            Button("查看核验结果") { model.section = "核验结果" }.buttonStyle(.borderedProminent)
+        } else {
+            ForEach(Direction.allCases) { flow in
+                let empty = (flow == .upload ? model.uploads : model.downloads).isEmpty
+                Button(empty ? "选择" + flow.title + "范围" : "预览" + flow.title) {
+                    if empty { model.openRange(flow) } else { model.prepare(flow) }
+                }.disabled(!empty && (model.busy || model.loggingIn))
+            }
         }
     }
 
-    private func scopeRow(_ flow: Direction, _ count: Int, _ hint: String) -> some View {
+    private func flowRow(_ flow: Direction, _ count: Int, _ dirty: Bool) -> some View {
         Button { model.openRange(flow) } label: {
             HStack(spacing: 12) {
-                Image(systemName: flow.symbol).font(.system(size: 23, weight: .medium))
-                    .foregroundStyle(flow == .upload ? Color.accentColor : mintInk).frame(width: 30)
+                Image(systemName: flow == .upload ? "icloud.and.arrow.up" : "icloud.and.arrow.down")
+                    .font(.system(size: 20, weight: .medium)).foregroundStyle(style.accent)
+                    .frame(width: 35, height: 35).background(style.selection, in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(flow.scopeLabel).fontWeight(.medium)
-                    Text(hint).font(.callout).foregroundStyle(.secondary)
+                    Text(flow == .upload ? "选择要备份到私库的软件与配置" : "只恢复这台 Mac 需要的内容")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text(count == 0 ? (flow == .upload && !s.configured ? "先预览本机" : "选择范围") : "已保存 \(count) 项")
-                    .foregroundStyle(Color.accentColor).monospacedDigit()
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-            }.contentShape(Rectangle()).padding(.vertical, 2)
-        }.buttonStyle(.plain)
+                if dirty { Text("未保存").foregroundStyle(warningInk).font(.caption) }
+                Text(count == 0 ? "选择范围" : "已选 \(count) 项").foregroundStyle(style.accent).monospacedDigit()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .padding(12).contentShape(Rectangle())
+        }
+        .buttonStyle(RelayButtonStyle(highlight: true))
+    }
+}
+
+private struct LocalLibrary: View {
+    @Environment(Model.self) private var model
+    @Environment(\.relay) private var style
+
+    var body: some View {
+        Panel(padding: 6, spacing: 0) {
+            HStack(spacing: 4) {
+                category("应用", "应用配置", "square.grid.2x2.fill", style.accent)
+                Divider().frame(height: 38)
+                category("软件清单", "软件清单", "shippingbox.fill", .orange)
+                Divider().frame(height: 38)
+                category("Skills", "Skills", "puzzlepiece.extension.fill", .teal)
+                Divider().frame(height: 38)
+                category("Profiles", "Profiles", "person.crop.rectangle.stack.fill", .indigo)
+            }
+        }
+    }
+
+    private func category(_ key: String, _ title: String, _ symbol: String, _ color: Color) -> some View {
+        let groups = model.catalog.byKind[key] ?? []
+        let detail: String
+        if key == "软件清单" {
+            if model.scanning { detail = "扫描中" }
+            else if !model.scanIssue.isEmpty { detail = "待刷新" }
+            else if model.lastScan == nil { detail = "预览清单" }
+            else { detail = "\(model.localPackages.count) 个包" }
+        } else {
+            detail = model.loaded ? "\(groups.lazy.filter { $0.count > 0 }.count) 项" : "读取中"
+        }
+        return Button { model.openRange(.upload, tab: key) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(color).frame(height: 20)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                Text(title).font(.body.weight(.medium))
+                Text(detail).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+            }.padding(.horizontal, 12).padding(.vertical, 10).contentShape(Rectangle())
+        }
+        .buttonStyle(RelayButtonStyle(highlight: true))
+        .help("查看本机" + title + "并选择上传范围")
     }
 }

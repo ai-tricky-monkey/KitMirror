@@ -15,32 +15,54 @@ private struct TransferSummary: View {
         let upgrade = applications.filter { $0.state == "upgrade" }.count
         let equal = applications.filter { $0.state == "equal" }.count
         let unavailable = files.filter { $0.total == 0 || $0.missing > 0 }.count
-        HStack(spacing: 16) {
+        let fileCounts = HStack(spacing: 14) {
             if !files.isEmpty {
                 Label(preview ? "选中 \(total) 个文件" : "配置与 Skill  \(matched)/\(total) 一致", systemImage: "doc.on.doc")
                 if excluded > 0 { Text("\(excluded) 个文件未选").foregroundStyle(.secondary) }
-                if unavailable > 0 { Text("\(unavailable) 组缺失").foregroundStyle(.orange) }
+                if unavailable > 0 { Text("\(unavailable) 组缺失").foregroundStyle(warningInk) }
             }
+        }
+        let appCounts = HStack(spacing: 14) {
             if direction == .download {
-                if missing > 0 { Text("\(missing) 项待安装").foregroundStyle(.orange) }
-                if upgrade > 0 { Text("\(upgrade) 项待升级").foregroundStyle(.orange) }
+                if missing > 0 { Text("\(missing) 项待安装").foregroundStyle(warningInk) }
+                if upgrade > 0 { Text("\(upgrade) 项待升级").foregroundStyle(warningInk) }
                 if equal > 0 { Text("\(equal) 项版本一致").foregroundStyle(mintInk) }
             } else if !applications.isEmpty {
                 Text("核对 \(applications.count) 项软件版本")
             }
-        }.font(.callout.weight(.medium).monospacedDigit()).fixedSize(horizontal: false, vertical: true)
+        }
+        // The preview sheet has a fixed width. Let its text wrap naturally
+        // without asking the sheet to size competing layouts during presentation.
+        let inline = HStack(spacing: 14) { fileCounts; appCounts }
+        Group {
+            if preview {
+                inline
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    inline
+                    VStack(alignment: .leading, spacing: 7) { fileCounts; appCounts }
+                }
+            }
+        }
+        .font(.callout.weight(.medium).monospacedDigit())
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 private struct VersionRow: View {
+    @Environment(\.relay) private var style
     let item: AppVersion
     let direction: Direction
     let offerInstall: Bool
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     @State private var ask = false
 
     var body: some View {
         HStack(spacing: 12) {
+            let product = item.key.replacingOccurrences(of: "-desktop", with: "")
+            if ScopeCatalog.apps.contains(product) {
+                GroupIcon(item: Item(id: product, title: item.title, count: 1))
+            }
             VStack(alignment: .leading, spacing: 5) {
                 Text(item.title).fontWeight(.medium)
                 Text("本机 \(item.local.isEmpty ? "缺失" : item.local)   ·   云端 \(item.remote.isEmpty ? "未记录" : item.remote)")
@@ -53,19 +75,19 @@ private struct VersionRow: View {
             Spacer()
             if direction == .upload {
                 if item.local.isEmpty || item.local == "unknown" {
-                    Text(item.local.isEmpty ? "本机缺失" : "版本待核对").foregroundStyle(.orange)
+                    Text(item.local.isEmpty ? "本机缺失" : "版本待核对").foregroundStyle(warningInk)
                 } else if offerInstall {
-                    Text(item.result).foregroundStyle(item.state == "equal" ? mintInk : Color.orange)
+                    Text(item.result).foregroundStyle(item.state == "equal" ? mintInk : warningInk)
                 } else {
-                    Text("上传 \(item.local)").foregroundStyle(accent)
+                    Text("上传 \(item.local)").foregroundStyle(style.accent)
                 }
             } else {
-                Text(item.result).foregroundStyle(item.state == "equal" ? mintInk : Color.orange)
+                Text(item.result).foregroundStyle(item.state == "equal" ? mintInk : warningInk)
                 if offerInstall && item.installable {
-                    Button("安装指定版本") { ask = true }
+                    Button("安装指定版本") { ask = true }.disabled(model.busy || model.loggingIn)
                 }
                 if let url = item.source, offerInstall && item.state != "equal" {
-                    Link("原发布页", destination: url)
+                    Link("原发布页", destination: url).foregroundStyle(style.accent)
                 }
             }
         }.padding(.vertical, 4)
@@ -83,6 +105,7 @@ private struct VersionRow: View {
 }
 
 private struct CheckRow: View {
+    @Environment(\.relay) private var style
     let check: FileCheck
     let isPreview: Bool
     let direction: Direction
@@ -101,12 +124,12 @@ private struct CheckRow: View {
             Text(check.title).lineLimit(2)
             Spacer()
             if check.excluded > 0 { Text("\(check.excluded) 未选").foregroundStyle(.secondary) }
-            if check.missing > 0 { Text("\(check.missing) 缺失").foregroundStyle(.orange) }
+            if check.missing > 0 { Text("\(check.missing) 缺失").foregroundStyle(warningInk) }
             if check.total == 0 {
-                Text("未发现可迁移配置").foregroundStyle(.orange)
+                Text("未发现可迁移配置").foregroundStyle(warningInk)
             } else {
                 Text(isPreview ? "共 \(check.total) 项 · \(check.matched) 已一致" : "\(check.matched) / \(check.total) 项一致")
-                    .monospacedDigit().foregroundStyle(check.passed ? mintInk : (isPreview ? accent : Color.orange))
+                    .monospacedDigit().foregroundStyle(check.passed ? mintInk : (isPreview ? style.accent : warningInk))
             }
         }
     }
@@ -131,7 +154,8 @@ private struct CheckRow: View {
 }
 
 struct ReviewSheet: View {
-    @EnvironmentObject private var model: Model
+    @Environment(\.relay) private var style
+    @Environment(Model.self) private var model
     let review: Review
     private var up: Bool { model.reviewDirection == .upload }
     private var deletions: Int { review.rows.filter { $0.state == "removed_local" }.count }
@@ -142,50 +166,55 @@ struct ReviewSheet: View {
                 .foregroundStyle(.secondary)
             TransferSummary(applications: review.applications, checks: review.checks, direction: model.reviewDirection, preview: true)
             if up && deletions > 0 {
-                Label("确认上传将从云端快照移除 \(deletions) 个本机已删除的文件。", systemImage: "trash").foregroundStyle(.orange)
+                Label("确认上传将从云端快照移除 \(deletions) 个本机已删除的文件。", systemImage: "trash").foregroundStyle(warningInk)
             }
             if review.groups.contains("accounts") || review.checks.contains(where: { $0.group == "accounts" }) {
-                Label("范围包含账号配置。所有已配对设备可解密整个快照。", systemImage: "key.fill").foregroundStyle(.orange)
+                Label("范围包含账号配置。所有已配对设备可解密整个快照。", systemImage: "key.fill").foregroundStyle(warningInk)
             }
             if let count = review.conflicts, count > 0 {
-                Label("\(count) 项冲突或删除需要单独确认，下载将跳过它们。", systemImage: "tray").foregroundStyle(.orange)
+                Label("\(count) 项冲突或删除需要单独确认，下载将跳过它们。", systemImage: "tray").foregroundStyle(warningInk)
             }
             if review.checks.contains(where: { $0.total == 0 || $0.missing > 0 }) {
                 Label("所选配置有缺失，展开下方项目查看。仅同步可用内容，核验将保留提示。", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(warningInk).fixedSize(horizontal: false, vertical: true)
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 9) {
-                    if !review.applications.isEmpty {
-                        Text("软件与版本").font(.headline)
+            List {
+                if !review.applications.isEmpty {
+                    Section("软件与版本") {
                         ForEach(review.applications) { item in
                             VersionRow(item: item, direction: model.reviewDirection, offerInstall: false)
-                            Divider()
                         }
                     }
-                    Text("配置和 Skill").font(.headline).padding(.top, 4)
+                }
+                Section("配置和 Skill") {
                     ForEach(review.checks) { check in
                         CheckRow(check: check, isPreview: true, direction: model.reviewDirection)
-                        Divider()
                     }
-                    Text("本次变更").font(.headline).padding(.top, 4)
+                }
+                Section("本次变更") {
                     if review.rows.isEmpty {
                         Text(up ? "仅软件版本或账号核对摘要发生变化。" : "没有待写入的文件。仍可核验本机安装和登录状态。")
                     }
                     ForEach(review.rows) { row in
-                        HStack {
-                            Text(row.title).foregroundStyle(row.state == "removed_local" ? .orange : accent)
-                            Text(readablePath(row.path)).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(row.title).foregroundStyle(row.state == "removed_local" ? warningInk : style.accent)
+                                .fixedSize()
+                            Text(readablePath(row.path)).font(.system(.callout, design: .monospaced))
+                                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                }.padding(16)
-            }.defaultScrollAnchor(.top)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+            .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, 34)
+            .scrollContentBackground(.hidden)
+            .background(Color(nsColor: .controlBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
             Text(up ? "只上传加密快照。预览后范围、设备或内容变化时将停止上传。"
                  : "先备份，再写入无冲突配置。软件安装和登录需单独确认，完成后会逐项核验。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("调整范围") { model.review = nil; model.openRange(model.reviewDirection) }
+                Button("调整范围") { model.adjustReviewScope() }
                 Spacer()
                 Button("取消") { model.review = nil }.keyboardShortcut(.cancelAction)
                 Button(up ? "确认加密并上传" : "确认下载并核验") {
@@ -198,16 +227,19 @@ struct ReviewSheet: View {
 }
 
 struct VerificationView: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("重新读取云端和本机，对照已保存的范围。").foregroundStyle(.secondary)
-                Spacer()
-                ForEach(Direction.allCases) { flow in
-                    Button("核验" + flow.title) { model.run(["verify", flow.rawValue]) }
-                        .disabled(model.dirty || !model.snapshot.configured ||
-                                  (flow == .upload ? model.uploads : model.downloads).isEmpty)
+            if model.snapshot.configured {
+                HStack {
+                    Text("重新读取云端和本机，对照已保存的范围。").foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    ForEach(Direction.allCases) { flow in
+                        Button("核验" + flow.title) { model.run(["verify", flow.rawValue]) }
+                            .disabled(model.busy || model.loggingIn || model.dirty ||
+                                      (flow == .upload ? model.uploads : model.downloads).isEmpty)
+                    }
                 }
             }
             if let report = model.report, !model.dirty {
@@ -216,7 +248,7 @@ struct VerificationView: View {
                         Panel {
                             Label(report.direction.title + (report.complete ? "已核验" : "仍有待核对项"),
                                   systemImage: report.complete ? "checkmark.icloud.fill" : "exclamationmark.icloud")
-                                .font(.title2.bold()).foregroundStyle(report.complete ? mintInk : Color.orange)
+                                .font(.title2.bold()).foregroundStyle(report.complete ? mintInk : warningInk)
                             TransferSummary(applications: report.applications, checks: report.checks, direction: report.direction, preview: false)
                             Text("已核对快照 \(report.revision) · 仅代表本次检查。").foregroundStyle(.secondary)
                             if report.direction == .download && report.applications.contains(where: {
@@ -252,8 +284,17 @@ struct VerificationView: View {
                     }
                 }
             } else {
-                ContentUnavailableView("暂无核验结果", systemImage: "checkmark.seal",
-                    description: Text("连接私库并保存范围后，可独立核验上传或下载。核验不会改写配置。"))
+                ContentUnavailableView {
+                    Label(model.dirty ? "同步范围已更改" : "暂无核验结果", systemImage: "checkmark.seal")
+                } description: {
+                    Text(model.dirty ? "保存或取消更改后，再按方向核验。" : "连接私库并保存范围后，可独立核验上传或下载。核验不会改写配置。")
+                } actions: {
+                    if model.dirty || model.snapshot.configured {
+                        Button("查看同步范围") { model.openRange(model.direction, tab: model.scopeTab) }
+                    } else {
+                        Button("设备与设置") { model.section = "设备与设置" }
+                    }
+                }
             }
         }
     }
