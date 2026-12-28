@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct Software: View {
-    @EnvironmentObject private var model: Model
-    @State private var search = ""
+    @Environment(Model.self) private var model
+    @Environment(\.relay) private var style
     @State private var ask = false
     @State private var question = ""
     @State private var command: [String] = []
@@ -15,21 +15,23 @@ struct Software: View {
     }
 
     private func matches(_ name: String) -> Bool {
-        search.isEmpty || name.localizedCaseInsensitiveContains(search)
+        model.softwareSearch.isEmpty || name.localizedCaseInsensitiveContains(model.softwareSearch)
     }
 
     var body: some View {
+        @Bindable var model = model
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 9) {
-                SearchField(text: $search, placeholder: "搜索软件或插件", focusRequest: model.findRequest)
+                SearchField(text: $model.softwareSearch, placeholder: "搜索软件或插件", focusRequest: model.findRequest)
                     .frame(minWidth: 160, maxWidth: .infinity).frame(height: 30)
                 ScanControl(fromManager: true)
                 Button("读取清单") { model.run(["packages"]) }
                     .help("读取这台 Mac 上已保存或下载的清单")
+                    .disabled(model.busy || model.loggingIn)
                 Menu {
                     Button("重新盘点本机") {
                         confirm("覆盖本机软件清单，不会上传。", ["inventory"])
-                    }.disabled(model.scanning)
+                    }.disabled(model.scanning || model.busy || model.loggingIn)
                 } label: { Image(systemName: "ellipsis.circle") }
                     .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("更多清单操作")
             }
@@ -52,7 +54,13 @@ struct Software: View {
                 }
                 let shown = groups.filter { (model.packages[$0] ?? []).contains(where: matches) }
                 if apps.isEmpty && shown.isEmpty {
-                    ContentUnavailableView("没有匹配的软件", systemImage: "magnifyingglass")
+                    ContentUnavailableView {
+                        Label("没有匹配的软件", systemImage: "magnifyingglass")
+                    } actions: {
+                        if !model.softwareSearch.isEmpty {
+                            Button("清除搜索") { model.softwareSearch = "" }
+                        }
+                    }
                 } else {
                     List {
                         if !apps.isEmpty {
@@ -96,6 +104,7 @@ struct Software: View {
             if !model.liveInventory && (kind == "cask" || kind == "formula") {
                 if model.snapshot.download.contains(key) && !model.dirty {
                     Button("核验并查看安装选项") { model.run(["verify", "download"]) }
+                        .disabled(model.busy || model.loggingIn)
                 } else {
                     Button("选择下载范围") { model.openRange(.download, tab: "软件清单") }
                 }
@@ -105,6 +114,6 @@ struct Software: View {
                             ["install", kind, name])
                 }
             }
-        }.padding(.vertical, 4)
+        }.frame(minHeight: style.density.rowHeight - 10)
     }
 }

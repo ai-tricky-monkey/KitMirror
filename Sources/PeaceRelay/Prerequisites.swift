@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct Prerequisites: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     @State private var missing: [String] = []
     @State private var installing = false
     @State private var ask = false

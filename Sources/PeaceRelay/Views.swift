@@ -2,7 +2,9 @@ import SwiftUI
 import AppKit
 
 struct SettingsView: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
+    @Environment(AppearancePreferences.self) private var appearance
+    @Environment(\.relay) private var style
     @State private var member = ""
     @State private var pendingCommand: [String] = []
     @State private var ask = false
@@ -32,9 +34,20 @@ struct SettingsView: View {
                 }
             }
             Panel {
-                Label("设备配对", systemImage: "laptopcomputer").font(.headline)
-                Text("配对码仅包含公钥。请通过可信渠道当面核对，勿在公开仓库粘贴。")
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    Image(systemName: "laptopcomputer.and.iphone").font(.title2).foregroundStyle(style.accent)
+                        .frame(width: 32, height: 32)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("设备配对").font(.headline)
+                        Text("配对码只含公钥。请在可信渠道核对，勿贴到公开仓库。")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 6)
+                    if model.card.isEmpty {
+                        Button("获取本机配对码") { model.run(["identity"]) }
+                            .disabled(model.busy || model.loggingIn)
+                    }
+                }
                 if !model.card.isEmpty {
                     Text("本机设备 ID   " + model.deviceID).font(.body.monospaced()).textSelection(.enabled)
                     Text(model.card).lineLimit(2).textSelection(.enabled).font(.system(.caption, design: .monospaced))
@@ -43,10 +56,9 @@ struct SettingsView: View {
                         NSPasteboard.general.setString(model.card, forType: .string)
                         model.banner = "已复制公开配对码"
                     }
-                } else {
-                    Button("获取本机配对码") { model.run(["identity"]) }
                 }
                 if s.configured {
+                    Divider()
                     ForEach(s.members, id: \.self) { device in
                         HStack {
                             Text(device).font(.system(.body, design: .monospaced))
@@ -70,6 +82,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .disabled(model.busy || model.loggingIn)
             if s.configured {
                 Panel {
                     Text("定时下载").font(.headline)
@@ -90,9 +103,25 @@ struct SettingsView: View {
                             confirm("只恢复上次操作后未再编辑的已有文件。", ["restore","--confirm","last"])
                         }
                     }
-                }
+                }.disabled(model.busy || model.loggingIn)
             }
-        }.alert("确认操作", isPresented: $ask) {
+            Panel {
+                SettingsLink {
+                    HStack(spacing: 12) {
+                        Image(systemName: "circle.lefthalf.filled").font(.title2).foregroundStyle(style.accent)
+                            .frame(width: 32, height: 32)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("外观").font(.headline)
+                            Text([appearance.appearance.title, appearance.tint.title + "强调色", appearance.density.title + "列表"]
+                                .joined(separator: "  ·  ")).foregroundStyle(.secondary).font(.callout)
+                        }
+                        Spacer()
+                        Text("更改外观…").foregroundStyle(style.accent)
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(RelayButtonStyle())
+            }
+        }.frame(maxWidth: 820).frame(maxWidth: .infinity).alert("确认操作", isPresented: $ask) {
             Button("取消", role: .cancel) {}
             Button("确认") {
                 model.run(pendingCommand, success: "操作已完成")
@@ -103,7 +132,8 @@ struct SettingsView: View {
 }
 
 struct Inbox: View {
-    @EnvironmentObject private var model: Model
+    @Environment(\.relay) private var style
+    @Environment(Model.self) private var model
     @State private var selection: Change?
     @State private var action = ""
     @State private var ask = false
@@ -120,15 +150,25 @@ struct Inbox: View {
     var body: some View {
         let rows = model.snapshot.pending
         if rows.isEmpty {
-            ContentUnavailableView("暂无待办", systemImage: "checkmark.circle",
-                                   description: Text("点击「比较」检查已选范围内的本机和云端差异。"))
+            ContentUnavailableView {
+                Label("暂无待办", systemImage: "checkmark.circle")
+            } description: {
+                Text(model.snapshot.configured ? "比较后，需你处理的差异会显示在这里。" : "连接私有仓库后，可以在这里查看和解决两端的差异。")
+            } actions: {
+                if model.snapshot.configured {
+                    Button("比较") { model.run(["plan"], success: "已完成比较") }
+                        .disabled(model.busy || model.dirty || model.loggingIn)
+                } else {
+                    Button("设备与设置") { model.section = "设备与设置" }
+                }
+            }
         } else {
             ScrollView {
                 LazyVStack(spacing: 12) {
                     ForEach(rows) { row in
                         Panel {
                             Label(row.title, systemImage: row.needsChoice ? "exclamationmark.circle" : "doc.text")
-                                .foregroundStyle(row.needsChoice ? .orange : accent)
+                                .foregroundStyle(row.needsChoice ? .orange : style.accent)
                             Text(readablePath(row.path)).font(.system(.callout, design: .monospaced))
                                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             if row.state == "conflict" {
@@ -147,7 +187,7 @@ struct Inbox: View {
                                 if row.can_upload == true { Button("保留本地") { model.run(["resolve", row.id, "local"]) } }
                                 Button("跳过此版本") { model.run(["resolve", row.id, "skip"]) }
                                 Button("停同步此组") { model.run(["resolve", row.id, "exclude"]) }
-                            }.disabled(model.dirty)
+                            }.disabled(model.dirty || model.busy || model.loggingIn)
                             }
                         }
                     }
@@ -167,11 +207,17 @@ struct Inbox: View {
 }
 
 struct ActivityView: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     var body: some View {
         let events = model.snapshot.events
         if events.isEmpty {
-            ContentUnavailableView("暂无活动", systemImage: "clock", description: Text("本机最近 100 次同步和冲突处理会显示在这里。"))
+            ContentUnavailableView {
+                Label("暂无活动", systemImage: "clock")
+            } description: {
+                Text("本机最近 100 次同步和冲突处理会显示在这里。")
+            } actions: {
+                Button("查看同步范围") { model.openRange(model.direction, tab: model.scopeTab) }
+            }
         } else {
             ScrollView {
                 Panel {

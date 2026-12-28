@@ -1,10 +1,11 @@
 import SwiftUI
 
 struct Dashboard: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     private var inScope: Bool { model.section == "同步范围" }
 
     var body: some View {
+        @Bindable var model = model
         NavigationSplitView {
             Sidebar()
                 .navigationSplitViewColumnWidth(min: 176, ideal: 202, max: 250)
@@ -22,11 +23,16 @@ struct Dashboard: View {
                     default: ScrollView { Overview().padding(24) }
                     }
                 }
-                .disabled(model.busy && !inScope)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .frame(minWidth: 646)
             .background(Color(nsColor: .windowBackgroundColor))
+            .overlay(alignment: .top) {
+                if model.busy && !model.savingScope && model.stage == nil {
+                    ProgressView().controlSize(.small).progressViewStyle(.linear)
+                        .allowsHitTesting(false).accessibilityLabel("正在读取")
+                }
+            }
             .navigationTitle(inScope ? model.scopeTitle : model.section)
             .toolbar {
                 if inScope {
@@ -60,11 +66,12 @@ struct Dashboard: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .task { await model.icons.load() }
         .sheet(item: $model.review) { review in
-            ReviewSheet(review: review).environmentObject(model)
+            ReviewSheet(review: review).environment(model)
         }
         .sheet(item: $model.localFiles) { files in
-            ReviewFiles(files: files).environmentObject(model)
+            ReviewFiles(files: files).environment(model)
         }
     }
 
@@ -72,7 +79,8 @@ struct Dashboard: View {
 }
 
 private struct Sidebar: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
+    @Environment(\.relay) private var style
     private let sections = [("应用", "应用配置", "square.grid.2x2"),
                             ("软件清单", "软件清单", "shippingbox"),
                             ("Skills", "Skills", "puzzlepiece.extension"),
@@ -98,7 +106,7 @@ private struct Sidebar: View {
                 Text("PeaceRelay").font(.system(size: 16, weight: .semibold))
             }.padding(.leading, 14).padding(.top, 8).padding(.bottom, 9)
             List(selection: selected) {
-                Label("概览", systemImage: "rectangle.grid.1x2").tag("概览")
+                Label("概览", systemImage: "rectangle.grid.2x2").tag("概览")
                 Section("同步范围") {
                     ForEach(sections, id: \.0) { key, label, icon in
                         Label(label, systemImage: icon).tag(key)
@@ -117,6 +125,16 @@ private struct Sidebar: View {
             .listStyle(.sidebar)
             .environment(\.defaultMinListRowHeight, 32)
             .scrollContentBackground(.hidden)
+            SettingsLink {
+                HStack(spacing: 9) {
+                    Image(systemName: "circle.lefthalf.filled").foregroundStyle(style.accent).frame(width: 20)
+                    Text("外观")
+                    Spacer()
+                    Text("⌘ ,").font(.callout.monospaced()).foregroundStyle(.secondary)
+                }.padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
+            }
+            .buttonStyle(RelayButtonStyle(highlight: true)).padding(.horizontal, 9).padding(.bottom, 8)
+            .accessibilityLabel("外观设置").help("更改外观、强调色和列表密度  ⌘,")
             Divider().padding(.horizontal, 15)
             Button { model.section = "设备与设置" } label: {
                 HStack(spacing: 9) {
@@ -131,14 +149,14 @@ private struct Sidebar: View {
                     Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                 }.contentShape(Rectangle())
             }
-            .buttonStyle(.plain).padding(.horizontal, 17).padding(.vertical, 16)
+            .buttonStyle(RelayButtonStyle(highlight: true)).padding(.horizontal, 17).padding(.vertical, 14)
             .help(model.snapshot.configured ? model.snapshot.remote : "登录 GitHub 并连接私有仓库")
         }
     }
 }
 
 private struct DirectionPicker: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.relay) private var style
     @Binding var direction: Direction
     let up: Int
     let down: Int
@@ -150,7 +168,7 @@ private struct DirectionPicker: View {
             choice(.download, count: down)
         }
         .padding(3).background(.primary.opacity(0.068), in: Capsule())
-        .animation(reduceMotion ? nil : .snappy(duration: 0.19, extraBounce: 0), value: direction)
+        .animation(style.movement, value: direction)
         .fixedSize()
         .accessibilityElement(children: .contain)
     }
@@ -163,9 +181,9 @@ private struct DirectionPicker: View {
                     .font(.system(size: 11, weight: .semibold))
                 Text(verbatim: flow.scopeLabel).font(.system(size: 12, weight: active ? .semibold : .regular))
                 Text("\(count)").font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(active ? Color.accentColor : .secondary)
+                    .foregroundStyle(active ? style.accent : .secondary)
             }
-            .frame(minWidth: 106, minHeight: 24)
+            .frame(minWidth: 106, minHeight: 25)
             .padding(.horizontal, 4)
             .foregroundStyle(active ? .primary : .secondary)
             .background {
@@ -187,7 +205,7 @@ private struct DirectionPicker: View {
 }
 
 private struct StatusStrip: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     var body: some View {
         if let stage = model.stage {
             VStack(alignment: .leading, spacing: 5) {
@@ -195,10 +213,8 @@ private struct StatusStrip: View {
                 ProgressView(value: Double(stage.completed), total: Double(stage.total))
                     .accessibilityLabel(stage.title)
             }.padding(.horizontal, 22).padding(.top, 9)
-        } else if model.busy {
-            ProgressView().controlSize(.small).progressViewStyle(.linear)
         }
-        if model.dirty && model.section != "同步范围" {
+        if model.dirty && !model.savingScope && model.section != "同步范围" {
             Button("同步范围尚未保存，返回检查") { model.section = "同步范围" }
                 .buttonStyle(.link).padding(.top, 8)
         }

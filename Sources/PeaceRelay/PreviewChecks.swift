@@ -10,7 +10,7 @@ private struct SmokeTransfer: Decodable {
 /// Only the packaged demo runner supplies this isolated home and fixture.
 /// No real login, repository selection or outgoing transfer is performed.
 @MainActor enum PreviewChecks {
-    static func run(_ model: Model) {
+    static func run(_ model: Model, theme: AppearancePreferences, openSettings: OpenSettingsAction) {
         Task {
             guard let home = ProcessInfo.processInfo.environment["HOME"],
                   home == ProcessInfo.processInfo.environment["PEACERELAY_UI_FIXTURE"],
@@ -24,10 +24,9 @@ private struct SmokeTransfer: Decodable {
             guard !model.snapshot.configured, model.snapshot.catalog.contains(where: { $0.id == "skill:demo" }),
                   let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
                   let view = window.contentView else { exit(3) }
-            let originalAppearance = window.appearance
-            let appAppearance = NSApp.appearance
             let originalFrame = window.frame
-            appearance(.aqua, window: window)
+            theme.appearance = .light
+            await waitUntil { window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua }
             window.setContentSize(NSSize(width: 1080, height: 740))
             await capture(view, home, "preview")
             model.openRange(.upload)
@@ -41,6 +40,36 @@ private struct SmokeTransfer: Decodable {
             guard model.canEditScope else { exit(12) }
             model.changeFile(".claude/settings.json", in: "claude", active: false)
             await capture(view, home, "scanning")
+            let selected = model.uploads
+            let key = model.filterKey
+            let beforeTheme = model.preferences[key]
+            openSettings()
+            func settingsWindow() -> NSWindow? {
+                NSApp.windows.first { $0 !== window && $0.isVisible && $0.canBecomeMain && $0.contentView != nil }
+            }
+            await waitUntil { settingsWindow() != nil }
+            guard let settings = settingsWindow(), let panel = settings.contentView else { exit(15) }
+            theme.tint = .violet
+            await capture(panel, home, "appearance")
+            theme.appearance = .dark
+            theme.density = .compact
+            theme.reduceMotion = true
+            theme.tint = .jade
+            await waitUntil {
+                [settings, window].allSatisfy { $0.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+            }
+            await capture(panel, home, "appearance-dark")
+            settings.performClose(nil)
+            window.makeKeyAndOrderFront(nil)
+            guard model.uploads == selected, model.preferences[key] == beforeTheme,
+                  model.downloads.isEmpty, model.filterKey == key else { exit(16) }
+            await capture(view, home, "theme-scanning")
+            model.undoSelection()
+            guard model.uploads == ["claude"] else { exit(17) }
+            model.redoSelection()
+            guard model.uploads == selected else { exit(18) }
+            theme.reset()
+            theme.appearance = .light
             model.scanning = false
             model.scanStep = ""
             model.lastScan = Date()
@@ -55,7 +84,9 @@ private struct SmokeTransfer: Decodable {
             model.openRange(.download, tab: "Skills")
             await capture(view, home, "skills")
             window.setContentSize(NSSize(width: 870, height: 600))
-            appearance(.darkAqua, window: window)
+            theme.appearance = .dark
+            theme.tint = .jade
+            theme.density = .compact
             model.preferences[model.filterKey].search = "demo"
             let result = ScopeResults(model, filter: model.preferences[model.filterKey])
             guard result.ids.count == 3 else { exit(13) }
@@ -67,7 +98,10 @@ private struct SmokeTransfer: Decodable {
             model.restoreSelections()
             model.openRange(.upload, tab: "软件清单")
             await capture(view, home, "dark")
-            appearance(.aqua, window: window)
+            model.section = "概览"
+            await capture(view, home, "overview-dark")
+            theme.reset()
+            theme.appearance = .light
             window.setContentSize(NSSize(width: 1080, height: 740))
 
             model.section = "设备与设置"
@@ -78,6 +112,14 @@ private struct SmokeTransfer: Decodable {
             model.github = GitHubList(github: GitHubUser(login: "example", id: 1), source: "app",
                                       repositories: ["example/drafts", "example/PeaceRelay-vault"])
             await capture(view, home, "repository")
+            model.setup.isJoining = true
+            model.section = "概览"
+            try? await Task.sleep(for: .milliseconds(100))
+            model.section = "设备与设置"
+            window.setContentSize(NSSize(width: 870, height: 600))
+            await capture(view, home, "joining")
+            guard model.setup.chosen == "example/PeaceRelay-vault", model.setup.isJoining else { exit(19) }
+            window.setContentSize(NSSize(width: 1080, height: 740))
             model.github = nil
             model.snapshot = demo.original
             model.restoreSelections()
@@ -101,9 +143,7 @@ private struct SmokeTransfer: Decodable {
             model.review = nil
             await waitUntil { window.sheets.isEmpty }
             await capture(view, home, "dismissed")
-            view.appearance = nil
-            window.appearance = originalAppearance
-            NSApp.appearance = appAppearance
+            theme.reset()
             window.setFrame(originalFrame, display: false)
             NSApp.terminate(nil)
         }
@@ -135,13 +175,6 @@ private struct SmokeTransfer: Decodable {
             try? await Task.sleep(for: .milliseconds(100))
         }
         exit(7)
-    }
-
-    private static func appearance(_ name: NSAppearance.Name, window: NSWindow) {
-        let value = NSAppearance(named: name)
-        NSApp.appearance = value
-        window.appearance = value
-        window.contentView?.appearance = value
     }
 
     private static func capture(_ content: NSView, _ home: String, _ name: String) async {

@@ -2,15 +2,15 @@ import SwiftUI
 import AppKit
 
 struct ScopeList: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     let results: ScopeResults
+    let position: ScopePosition
     @Binding var filter: ScopeFilter
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    Color.clear.frame(height: 0).id("top")
                     ForEach(results.groups) { item in
                         GroupRow(item: item, expanded: Binding(
                             get: { filter.expanded.contains(item.id) },
@@ -18,26 +18,32 @@ struct ScopeList: View {
                                 if open { filter.expanded.insert(item.id) }
                                 else { filter.expanded.remove(item.id) }
                             }))
-                        Divider().padding(.leading, 46)
+                            .overlay(alignment: .bottom) { Divider().padding(.leading, 46) }
+                            .id(item.id)
                     }
                     ForEach(results.packages, id: \.self) { id in
                         PackageRow(id: id)
-                        Divider().padding(.leading, 46)
+                            .overlay(alignment: .bottom) { Divider().padding(.leading, 46) }
+                            .id(id)
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.bottom, 5)
             }
-            .onChange(of: filter.search) { _, _ in proxy.scrollTo("top", anchor: .top) }
-            .onChange(of: filter.category) { _, _ in proxy.scrollTo("top", anchor: .top) }
-            .onChange(of: filter.prefix) { _, _ in proxy.scrollTo("top", anchor: .top) }
-            .onChange(of: filter.selectedOnly) { _, _ in proxy.scrollTo("top", anchor: .top) }
+            .scrollPosition(id: Binding(get: { position.top }, set: { id in
+                if let id, position.top != id { position.top = id }
+            }), anchor: .top)
+            .onChange(of: filter) { old, next in
+                guard !old.sameQuery(as: next), let first = results.ids.first else { return }
+                proxy.scrollTo(first, anchor: .top)
+            }
         }
     }
 }
 
 private struct GroupRow: View {
-    @EnvironmentObject private var model: Model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(Model.self) private var model
+    @Environment(\.relay) private var style
     let item: Item
     @Binding var expanded: Bool
     @State private var hovering = false
@@ -47,7 +53,7 @@ private struct GroupRow: View {
     private var selectedFiles: [String] { files.filter { model.selection.contains("file:" + $0) } }
     private var full: Bool { model.selection.contains(key) }
     private var partial: Bool { !full && !selectedFiles.isEmpty }
-    private var isSkill: Bool { item.kind == "Skills" }
+    private var simple: Bool { item.kind == "Skills" || item.kind == "Profiles" }
     private var checked: Bool { full || partial }
     // A group may be fully on, fully off, or restricted to specific files.
     // Use the native mixed checkbox without expanding a partial draft on render.
@@ -89,7 +95,7 @@ private struct GroupRow: View {
                 Toggle(sources: groupBindings, isOn: \.self) {
                     HStack(spacing: 10) {
                         GroupIcon(item: item)
-                        if isSkill || item.kind == "Profiles" {
+                        if simple {
                             Text(item.title).lineLimit(1).truncationMode(.middle)
                                 .help(item.title).fontWeight(checked ? .medium : .regular)
                             Spacer(minLength: 1)
@@ -113,7 +119,8 @@ private struct GroupRow: View {
                             Spacer(minLength: 0)
                         }
                     }
-                    .padding(.leading, 6).frame(minHeight: isSkill ? 34 : 45)
+                    .padding(.leading, 6)
+                    .frame(minHeight: simple ? style.density.rowHeight : style.density.groupHeight)
                     .contentShape(Rectangle())
                 }.toggleStyle(.checkbox)
                     .accessibilityLabel("同步 " + item.title)
@@ -121,7 +128,7 @@ private struct GroupRow: View {
                     .disabled(!model.canEditScope)
                 if !files.isEmpty {
                     Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { expanded.toggle() }
+                        withAnimation(style.movement) { expanded.toggle() }
                     } label: {
                         HStack(spacing: 6) {
                             Text(fileTitle).monospacedDigit()
@@ -129,7 +136,7 @@ private struct GroupRow: View {
                                 .rotationEffect(.degrees(expanded ? 90 : 0))
                         }.frame(minHeight: 28).padding(.horizontal, 4).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).foregroundStyle(expanded || partial ? Color.accentColor : .secondary)
+                    .buttonStyle(RelayButtonStyle(highlight: true)).foregroundStyle(expanded || partial ? style.accent : .secondary)
                     .font(.callout).help(expanded ? "收起配置文件" : "展开并选择配置文件")
                     .accessibilityLabel(item.title + "，" + fileTitle)
                     .accessibilityValue(expanded ? "已展开" : "已收起")
@@ -139,8 +146,10 @@ private struct GroupRow: View {
                 }.disabled(model.busy || model.loggingIn ||
                     (!files.isEmpty && !files.contains(where: source.contains) && !partial))
             }
-            .padding(.horizontal, 15).padding(.vertical, isSkill ? 3 : 8)
-            .background(hovering ? Color.primary.opacity(0.042) : Color.clear)
+            .padding(.horizontal, 15)
+            .background(hovering ? Color.primary.opacity(0.04) : Color.clear)
+            .background { (checked ? style.selection : Color.clear).animation(style.feedback, value: checked) }
+            .animation(style.feedback, value: hovering)
             .onHover { hovering = $0 }
             if expanded {
                 VStack(alignment: .leading, spacing: 0) {
@@ -156,7 +165,8 @@ private struct GroupRow: View {
 }
 
 private struct FileRow: View {
-    @EnvironmentObject private var model: Model
+    @Environment(\.relay) private var style
+    @Environment(Model.self) private var model
     let name: String
     let key: String
     let available: Bool
@@ -181,23 +191,33 @@ private struct FileRow: View {
                 Button("查看内容") { model.inspect([], path: name) }
                     .buttonStyle(.link).disabled(model.busy || model.loggingIn)
             }
-        }.font(.callout).padding(.vertical, 6)
+        }.font(.callout).frame(minHeight: style.density == .regular ? 32 : 26)
+    }
+}
+
+@MainActor @Observable final class ApplicationIcons {
+    private(set) var images: [String: NSImage] = [:]
+    private var started = false
+
+    func load() async {
+        guard !started, !CommandLine.arguments.contains("--peacerelay-smoke") else { return }
+        started = true
+        images = await Task.detached(priority: .utility) {
+            let appIDs = ["claude":"com.anthropic.claudefordesktop", "codex":"com.openai.codex",
+                          "peaceclaude":"com.peaceclaude.launcher.app"]
+            return appIDs.compactMapValues { id -> NSImage? in
+                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+                return NSWorkspace.shared.icon(forFile: url.path)
+            }
+        }.value
     }
 }
 
 private struct GroupIcon: View {
+    @Environment(Model.self) private var model
+    @Environment(\.relay) private var style
     let item: Item
     private var small: Bool { item.kind == "Skills" || item.kind == "Profiles" }
-    private static let icons: [String: NSImage] = {
-        guard !CommandLine.arguments.contains("--peacerelay-smoke") else { return [:] }
-        let appIDs = ["claude":"com.anthropic.claudefordesktop", "codex":"com.openai.codex",
-                      "peaceclaude":"com.peaceclaude.launcher.app"]
-        return appIDs.compactMapValues { id in
-            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
-            return NSWorkspace.shared.icon(forFile: url.path)
-        }
-    }()
-
     private var color: Color {
         switch item.id {
         case "claude": return .orange
@@ -205,7 +225,7 @@ private struct GroupIcon: View {
         case "peaceclaude": return .teal
         case "codex", "shell": return .primary
         case "accounts": return .orange
-        default: return .accentColor
+        default: return style.accent
         }
     }
 
@@ -213,7 +233,7 @@ private struct GroupIcon: View {
         Group {
             if small {
                 Image(systemName: item.icon).foregroundStyle(.secondary).frame(width: 19)
-            } else if let icon = Self.icons[item.id] {
+            } else if let icon = model.icons.images[item.id] {
                 Image(nsImage: icon).resizable().interpolation(.high).frame(width: 34, height: 34)
             } else {
                 Image(systemName: item.icon).font(.system(size: 16, weight: .medium))
@@ -226,7 +246,8 @@ private struct GroupIcon: View {
 }
 
 private struct PackageRow: View {
-    @EnvironmentObject private var model: Model
+    @Environment(\.relay) private var style
+    @Environment(Model.self) private var model
     @State private var hovering = false
     let id: String
 
@@ -245,7 +266,7 @@ private struct PackageRow: View {
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                }.padding(.leading, 6).frame(minHeight: 34).contentShape(Rectangle())
+                }.padding(.leading, 6).frame(minHeight: style.density.rowHeight).contentShape(Rectangle())
             }.toggleStyle(.checkbox).accessibilityLabel("同步 " + name).disabled(!model.canEditScope)
             if let version = model.snapshot.remote_versions[id] {
                 Text("云端 " + version).font(.callout).foregroundStyle(.secondary).lineLimit(1)
@@ -257,13 +278,19 @@ private struct PackageRow: View {
                 } ?? []
                 model.inspect([id] + linked)
             }.disabled(model.busy || model.loggingIn)
-        }.padding(.vertical, 3).padding(.horizontal, 15)
-            .background(hovering ? Color.primary.opacity(0.042) : Color.clear)
+        }.padding(.horizontal, 15)
+            .background(hovering ? Color.primary.opacity(0.04) : Color.clear)
+            .background {
+                let checked = model.selection.contains(id)
+                (checked ? style.selection : Color.clear).animation(style.feedback, value: checked)
+            }
+            .animation(style.feedback, value: hovering)
             .onHover { hovering = $0 }
     }
 }
 
 private struct PreviewButton: View {
+    @Environment(\.relay) private var style
     let title: String
     let name: String
     let action: () -> Void
@@ -272,11 +299,11 @@ private struct PreviewButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "eye").font(.system(size: 13, weight: .medium))
-                .foregroundStyle(hovering ? Color.accentColor : .secondary)
+                .foregroundStyle(hovering ? style.accent : .secondary)
                 .frame(width: 29, height: 26)
-                .background(hovering ? Color.accentColor.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .background(hovering ? style.accent.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(RelayButtonStyle())
             .onHover { hovering = $0 }
             .accessibilityLabel(title + " " + name).help(title + " " + name)
     }

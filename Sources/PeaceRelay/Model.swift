@@ -1,8 +1,9 @@
 import SwiftUI
+import Observation
 import AppKit
 import UserNotifications
 
-struct Item: Codable, Identifiable {
+struct Item: Codable, Identifiable, Equatable {
     let id: String
     let title: String
     let count: Int
@@ -138,59 +139,93 @@ enum Command {
     }
 }
 
-@MainActor final class Model: ObservableObject {
-    private(set) var catalog = ScopeCatalog(Snapshot())
+@MainActor @Observable final class Model {
+    private var currentScope = IndexedScope(Snapshot())
+    var catalog: ScopeCatalog { currentScope.catalog }
     let preferences = ScopePreferences()
-    @Published var snapshot = Snapshot() {
-        didSet { catalog = ScopeCatalog(snapshot) }
+    let icons = ApplicationIcons()
+    let setup = SetupDraft()
+    var snapshot: Snapshot {
+        get { currentScope.snapshot }
+        set { currentScope = IndexedScope(newValue, replacing: currentScope) }
     }
-    @Published var packages: [String: [String]] = [:]
-    @Published var uploads: Set<String> = []
-    @Published var downloads: Set<String> = []
-    @Published var direction = Direction.upload {
+    var packages: [String: [String]] = [:]
+    var uploads: Set<String> = []
+    var downloads: Set<String> = []
+    var direction = Direction.upload {
         didSet { if direction != oldValue && !banner.isEmpty { banner = "" } }
     }
-    @Published var scopeTab = "应用"
+    var scopeTab = "应用"
     private(set) var localPackages = Set<String>()
-    @Published var inventory: [String:[String]] = [:] {
+    var inventory: [String:[String]] = [:] {
         didSet { localPackages = ScopeCatalog.packages(inventory) }
     }
-    @Published var scanning = false
-    @Published var scanStep = ""
-    @Published var scanIssue = ""
-    @Published var lastScan: Date?
+    var scanning = false
+    var scanStep = ""
+    var scanIssue = ""
+    var lastScan: Date?
     var browsingCloud: Bool { direction == .download && snapshot.configured && !snapshot.last.isEmpty }
     var filterKey: String { direction.rawValue + "/" + scopeTab }
     var scopeTitle: String { scopeTab == "应用" ? "应用配置" : scopeTab }
-    @Published var findRequest = 0
-    @Published var installedVersions: [String:String] = [:]
-    @Published var reviewDirection = Direction.upload
-    @Published var report: Verification?
-    @Published var stage: TransferStage?
-    @Published var github: GitHubList?
-    @Published var loginCode = ""
-    @Published var loggingIn = false
-    @Published var deviceID = ""
-    var loginTask: Process?
+    var findRequest = 0
+    var softwareSearch = ""
+    var installedVersions: [String:String] = [:]
+    var reviewDirection = Direction.upload
+    var report: Verification?
+    var stage: TransferStage?
+    var github: GitHubList?
+    var loginCode = ""
+    var loggingIn = false
+    var deviceID = ""
+    @ObservationIgnored var loginTask: Process?
     var selection: Set<String> {
         get { direction == .upload ? uploads : downloads }
         set { if direction == .upload { uploads = newValue } else { downloads = newValue } }
     }
-    @Published var section = "概览" {
+    var section = "概览" {
         didSet { if section != oldValue && !banner.isEmpty { banner = "" } }
     }
-    @Published var busy = false
-    @Published var error = ""
-    @Published var banner = ""
-    @Published var card = ""
-    @Published var review: Review?
-    @Published var localFiles: LocalFiles?
-    @Published var liveInventory = false
-    @Published var loaded = false
-    private var lastCheck = Date()
-    private var lastNotice = ""
-    private var ticking: Timer?
-    private var autoIncluded: [Direction:Set<String>] = [:]
+    var busy = false
+    var error = ""
+    var banner = ""
+    var card = ""
+    var review: Review?
+    var localFiles: LocalFiles?
+    var liveInventory = false
+    var loaded = false
+    @ObservationIgnored private var lastCheck = Date()
+    @ObservationIgnored private var lastNotice = ""
+    @ObservationIgnored private var ticking: Timer?
+    @ObservationIgnored private var autoIncluded: [Direction:Set<String>] = [:]
+    private(set) var savingScope = false
+    private var history: [Direction: ScopeHistory] = [:]
+    var canUndo: Bool { canEditScope && history[direction]?.past.isEmpty == false }
+    var canRedo: Bool { canEditScope && history[direction]?.future.isEmpty == false }
+    private var draft: ScopeDraft {
+        get { ScopeDraft(ids: selection, linked: autoIncluded[direction] ?? []) }
+        set { selection = newValue.ids; autoIncluded[direction] = newValue.linked }
+    }
+
+    private func record(_ previous: ScopeDraft) {
+        guard previous != draft else { return }
+        history[direction, default: ScopeHistory()].remember(previous)
+        banner = ""
+    }
+
+    func undoSelection() {
+        guard canUndo, let previous = history[direction]?.past.popLast() else { return }
+        history[direction]?.future.append(draft)
+        draft = previous
+        banner = ""
+    }
+
+    func redoSelection() {
+        guard canRedo, let next = history[direction]?.future.popLast() else { return }
+        history[direction]?.past.append(draft)
+        draft = next
+        banner = ""
+    }
+
     var draftDescription: String? {
         switch (uploads != catalog.savedUploads, downloads != catalog.savedDownloads) {
         case (true, true): return "上传和下载范围尚未保存"
@@ -207,18 +242,22 @@ enum Command {
         guard !dirty, let report, section != "同步范围" || report.direction == direction else { return nil }
         return report
     }
-    var canEditScope: Bool { loaded && !busy && !loggingIn && localFiles == nil && review == nil }
+    var canEditScope: Bool { loaded && (!busy || savingScope) && !loggingIn && localFiles == nil && review == nil }
 
     func changeGroup(_ key: String, active: Bool) {
         guard canEditScope else { return }
+        let before = draft
+        defer { record(before) }
         if active {
             selection.subtract((snapshot.options[key] ?? []).map { "file:" + $0 })
         }
-        choose([key], add: active)
+        apply([key], add: active)
     }
 
     func changeFile(_ path: String, in key: String, active: Bool) {
         guard canEditScope else { return }
+        let before = draft
+        defer { record(before) }
         let paths = browsingCloud ? catalog.cloud : catalog.local
         let children = snapshot.options[key] ?? []
         var ids = selection
@@ -228,7 +267,7 @@ enum Command {
         if active { ids.insert("file:" + path) } else { ids.remove("file:" + path) }
         selection = ids
         if !active && !children.contains(where: { ids.contains("file:" + $0) }) {
-            choose([key], add: false)
+            apply([key], add: false)
         }
     }
 
@@ -248,6 +287,13 @@ enum Command {
     }
 
     func choose(_ keys: [String], add: Bool) {
+        guard canEditScope else { return }
+        let before = draft
+        apply(keys, add: add)
+        record(before)
+    }
+
+    private func apply(_ keys: [String], add: Bool) {
         var ids = selection
         var linked = autoIncluded[direction, default: []]
         linked.subtract(keys)
@@ -280,14 +326,29 @@ enum Command {
     }
 
     func restoreSelections() {
+        guard !savingScope else { return }
+        history = [:]
         autoIncluded = [:]
         uploads = catalog.savedUploads
         downloads = catalog.savedDownloads
         banner = ""
     }
 
+    // The engine runs asynchronously. Only replace an unchanged draft with
+    // its normalized response. Edits made during a save remain in the editor.
+    func acceptSavedScope(_ state: IndexedScope, submitted: ScopeSubmission) {
+        currentScope = state
+        if uploads == submitted.upload { uploads = catalog.savedUploads }
+        if downloads == submitted.download { downloads = catalog.savedDownloads }
+        for flow in Direction.allCases {
+            let saved = flow == .upload ? catalog.savedUploads : catalog.savedDownloads
+            autoIncluded[flow]?.subtract(saved)
+            history[flow]?.committed(saved)
+        }
+    }
+
     func saveScope() {
-        guard loaded, dirty, !busy, !loggingIn else { return }
+        guard canEditScope, dirty, !busy else { return }
         run(["scope", "--upload"] + uploads.sorted() + ["--download"] + downloads.sorted(),
             success: "已保存到这台 Mac，尚未传输文件")
     }
@@ -357,7 +418,7 @@ enum Command {
 
     private func refresh() async throws {
         let latest = try await Task.detached { try Command.run(["status"]) }.value
-        snapshot = try JSONDecoder().decode(Snapshot.self, from: latest)
+        currentScope = try await IndexedScope.decode(latest, replacing: currentScope)
     }
 
     private func recheck(_ flow: Direction, openResult: Bool) async throws {
@@ -382,6 +443,8 @@ enum Command {
         error = ""
         banner = ""
         let first = args.first ?? ""
+        let submission = first == "scope" ? ScopeSubmission(upload: uploads, download: downloads) : nil
+        savingScope = submission != nil
         let transfer: Direction? = first == "push" ? .upload : (first == "pull" ? .download : nil)
         if let flow = transfer {
             report = nil
@@ -393,7 +456,7 @@ enum Command {
             report = nil
         }
         Task {
-            defer { busy = false; stage = nil }
+            defer { savingScope = false; busy = false; stage = nil }
             do {
                 let data = try await Task.detached { try Command.run(args) }.value
                 let decoder = JSONDecoder()
@@ -402,8 +465,7 @@ enum Command {
                     error = err
                     if ["push", "preview", "pull", "resolve", "download-preview"].contains(first) {
                         section = "消息中心"
-                        if let latest = try? await Task.detached(operation: { try Command.run(["status"]) }).value,
-                           let state = try? decoder.decode(Snapshot.self, from: latest) { snapshot = state }
+                        try? await refresh()
                         notify("同步需要处理，请打开消息中心。")
                     }
                     return
@@ -421,8 +483,9 @@ enum Command {
                     try await refresh()
                 } else if first == "preview" || first == "download-preview" {
                     reviewDirection = first == "preview" ? .upload : .download
-                    review = try decoder.decode(Review.self, from: data)
+                    let nextReview = try decoder.decode(Review.self, from: data)
                     try await refresh()
+                    review = nextReview
                 }
                 else if first == "packages" {
                     liveInventory = false
@@ -435,14 +498,18 @@ enum Command {
                         let list = try await Task.detached { try Command.run(["packages"]) }.value
                         packages = try decoder.decode([String:[String]].self, from: list)
                     }
-                    let latest = try await Task.detached { try Command.run(["status"]) }.value
-                    snapshot = try decoder.decode(Snapshot.self, from: latest)
+                    try await refresh()
                 } else {
-                    snapshot = try decoder.decode(Snapshot.self, from: data)
+                    let state = try await IndexedScope.decode(data, replacing: currentScope)
+                    if let submission {
+                        acceptSavedScope(state, submitted: submission)
+                    } else {
+                        currentScope = state
+                    }
                     if !loaded && first == "status" && section == "概览" {
                         direction = snapshot.initialDirection
                     }
-                    if !loaded || ["scope", "select", "resolve", "init"].contains(first) { restoreSelections() }
+                    if !loaded || ["select", "resolve", "init"].contains(first) { restoreSelections() }
                     if first == "pull" { lastCheck = Date() }
                     if !snapshot.conflicts.isEmpty { notify("有 \(snapshot.conflicts.count) 项冲突待你处理。") }
                     else { lastNotice = "" }
@@ -453,6 +520,10 @@ enum Command {
                 }
                 loaded = true
                 if error.isEmpty {
+                    if submission != nil && dirty {
+                        banner = "上一次选择已保存，刚才的更改仍待保存"
+                        return
+                    }
                     banner = ((transfer != nil || first == "install-version") && report?.complete == false)
                         ? "操作已完成，仍有项目需要核对" : success
                 }

@@ -33,10 +33,11 @@ private struct TransferSummary: View {
 }
 
 private struct VersionRow: View {
+    @Environment(\.relay) private var style
     let item: AppVersion
     let direction: Direction
     let offerInstall: Bool
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     @State private var ask = false
 
     var body: some View {
@@ -57,7 +58,7 @@ private struct VersionRow: View {
                 } else if offerInstall {
                     Text(item.result).foregroundStyle(item.state == "equal" ? mintInk : Color.orange)
                 } else {
-                    Text("上传 \(item.local)").foregroundStyle(accent)
+                    Text("上传 \(item.local)").foregroundStyle(style.accent)
                 }
             } else {
                 Text(item.result).foregroundStyle(item.state == "equal" ? mintInk : Color.orange)
@@ -83,6 +84,7 @@ private struct VersionRow: View {
 }
 
 private struct CheckRow: View {
+    @Environment(\.relay) private var style
     let check: FileCheck
     let isPreview: Bool
     let direction: Direction
@@ -106,7 +108,7 @@ private struct CheckRow: View {
                 Text("未发现可迁移配置").foregroundStyle(.orange)
             } else {
                 Text(isPreview ? "共 \(check.total) 项 · \(check.matched) 已一致" : "\(check.matched) / \(check.total) 项一致")
-                    .monospacedDigit().foregroundStyle(check.passed ? mintInk : (isPreview ? accent : Color.orange))
+                    .monospacedDigit().foregroundStyle(check.passed ? mintInk : (isPreview ? style.accent : Color.orange))
             }
         }
     }
@@ -131,7 +133,8 @@ private struct CheckRow: View {
 }
 
 struct ReviewSheet: View {
-    @EnvironmentObject private var model: Model
+    @Environment(\.relay) private var style
+    @Environment(Model.self) private var model
     let review: Review
     private var up: Bool { model.reviewDirection == .upload }
     private var deletions: Int { review.rows.filter { $0.state == "removed_local" }.count }
@@ -174,7 +177,7 @@ struct ReviewSheet: View {
                     }
                     ForEach(review.rows) { row in
                         HStack {
-                            Text(row.title).foregroundStyle(row.state == "removed_local" ? .orange : accent)
+                            Text(row.title).foregroundStyle(row.state == "removed_local" ? .orange : style.accent)
                             Text(readablePath(row.path)).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                         }
                     }
@@ -198,7 +201,7 @@ struct ReviewSheet: View {
 }
 
 struct VerificationView: View {
-    @EnvironmentObject private var model: Model
+    @Environment(Model.self) private var model
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -206,7 +209,7 @@ struct VerificationView: View {
                 Spacer()
                 ForEach(Direction.allCases) { flow in
                     Button("核验" + flow.title) { model.run(["verify", flow.rawValue]) }
-                        .disabled(model.dirty || !model.snapshot.configured ||
+                        .disabled(model.busy || model.loggingIn || model.dirty || !model.snapshot.configured ||
                                   (flow == .upload ? model.uploads : model.downloads).isEmpty)
                 }
             }
@@ -252,8 +255,17 @@ struct VerificationView: View {
                     }
                 }
             } else {
-                ContentUnavailableView("暂无核验结果", systemImage: "checkmark.seal",
-                    description: Text("连接私库并保存范围后，可独立核验上传或下载。核验不会改写配置。"))
+                ContentUnavailableView {
+                    Label(model.dirty ? "同步范围已更改" : "暂无核验结果", systemImage: "checkmark.seal")
+                } description: {
+                    Text(model.dirty ? "保存或取消更改后，再按方向核验。" : "连接私库并保存范围后，可独立核验上传或下载。核验不会改写配置。")
+                } actions: {
+                    if model.dirty || model.snapshot.configured {
+                        Button("查看同步范围") { model.openRange(model.direction, tab: model.scopeTab) }
+                    } else {
+                        Button("设备与设置") { model.section = "设备与设置" }
+                    }
+                }
             }
         }
     }

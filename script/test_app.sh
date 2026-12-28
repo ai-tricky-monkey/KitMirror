@@ -60,7 +60,7 @@ PYTHONPATH="$app/Contents/Resources" python3 -B tests/ui_fixture.py "$tmp/PeaceR
 echo "Launching signed bundle for UI checks"
 open -n -W --env "HOME=$tmp" --env "PEACERELAY_UI_FIXTURE=$tmp" "$app" --args --peacerelay-smoke &
 launch=$!
-for name in preview scope software scanning inspector skills compact empty dark setup new-repository repository upload verification connected download dismissed; do
+for name in preview scope software scanning appearance appearance-dark theme-scanning inspector skills compact empty dark overview-dark setup new-repository repository joining upload verification connected download dismissed; do
   for attempt in {1..20}; do
     if [[ -s "$tmp/PeaceRelay-$name.png" ]] || ! kill -0 "$launch" 2>/dev/null; then break; fi
     sleep 1
