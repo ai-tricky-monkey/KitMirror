@@ -4,6 +4,7 @@ enum Direction: String, CaseIterable, Identifiable, Codable {
     case upload, download
     var id: String { rawValue }
     var title: String { self == .upload ? "上传" : "下载" }
+    var scopeLabel: String { self == .upload ? "上传到云端" : "下载到本机" }
     var subtitle: String { self == .upload ? "本机 → 云端" : "云端 → 本机" }
     var symbol: String { self == .upload ? "arrow.up.circle" : "arrow.down.circle" }
     var cmd: String { self == .upload ? "preview" : "download-preview" }

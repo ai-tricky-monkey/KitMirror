@@ -5,14 +5,17 @@ struct CloudBadge: View {
     var body: some View {
         if !model.snapshot.configured {
             Label("仅限本机", systemImage: "icloud.slash").foregroundStyle(.secondary).font(.callout)
-        } else if let report = model.report, !model.dirty {
+        } else if let report = model.badgeReport {
             let title = report.direction.title + (report.complete ? "已核验" : "待核对")
             Button { model.section = "核验结果" } label: {
                 Label(title, systemImage: report.complete ? "checkmark.icloud.fill" : "exclamationmark.icloud")
                     .font(.callout.weight(.medium)).foregroundStyle(report.complete ? mintInk : Color.orange)
             }.buttonStyle(.plain).help("上次核验的快照 " + report.revision)
         } else {
-            Label(model.dirty ? "未保存" : "待核验", systemImage: "icloud").font(.callout).foregroundStyle(.secondary)
+            let state = model.dirty ? "未保存" : "待核验"
+            Label(state, systemImage: "icloud").font(.callout).foregroundStyle(.secondary)
+                .accessibilityLabel(Text(verbatim: state)).id(state)
+                .help(model.draftDescription ?? "当前范围尚未核验")
         }
     }
 }
@@ -20,7 +23,12 @@ struct CloudBadge: View {
 struct Overview: View {
     @EnvironmentObject private var model: Model
     private var s: Snapshot { model.snapshot }
-    private var localSkills: Int { model.catalog.byKind["Skills"]?.filter { $0.count > 0 }.count ?? 0 }
+    private var skillSummary: String {
+        let local = model.catalog.byKind["Skills"]?.filter { $0.count > 0 }.count ?? 0
+        guard s.configured, !s.last.isEmpty else { return "本机发现 \(local) 个 Skill" }
+        let remote = model.catalog.known.filter { $0.hasPrefix("skill:") }.count
+        return "本机 \(local) 个 Skill  ·  云端快照 \(remote) 个"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -57,7 +65,7 @@ struct Overview: View {
                 HStack {
                     Text("同步范围").font(.headline)
                     Spacer()
-                    Text("本机发现 \(localSkills) 个 Skill").font(.callout).foregroundStyle(.secondary)
+                    Text(skillSummary).font(.callout).foregroundStyle(.secondary)
                 }
                 Panel {
                     scopeRow(.upload, s.upload.count, "选择可从这台 Mac 上传的软件与配置。")
@@ -113,7 +121,7 @@ struct Overview: View {
                 Image(systemName: flow.symbol).font(.system(size: 23, weight: .medium))
                     .foregroundStyle(flow == .upload ? Color.accentColor : mintInk).frame(width: 30)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(flow == .upload ? "上传到云端" : "下载到本机").fontWeight(.medium)
+                    Text(flow.scopeLabel).fontWeight(.medium)
                     Text(hint).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()

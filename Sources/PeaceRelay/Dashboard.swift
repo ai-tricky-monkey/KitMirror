@@ -146,38 +146,43 @@ private struct DirectionPicker: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(Direction.allCases) { flow in
-                let active = flow == direction
-                let label = flow == .upload ? "上传到云端" : "下载到本机"
-                let count = flow == .upload ? up : down
-                Button { direction = flow } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: flow == .upload ? "arrow.up" : "arrow.down")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(label).font(.system(size: 12, weight: active ? .semibold : .regular))
-                        Text("\(count)").font(.system(size: 11, weight: .medium).monospacedDigit())
-                            .foregroundStyle(active ? Color.accentColor : .secondary)
-                    }
-                    .frame(minWidth: 106, minHeight: 24)
-                    .padding(.horizontal, 4)
-                    .foregroundStyle(active ? .primary : .secondary)
-                    .background {
-                        if active {
-                            Capsule().fill(Color(nsColor: .controlBackgroundColor))
-                                .shadow(color: .black.opacity(0.12), radius: 1.6, y: 0.7)
-                                .matchedGeometryEffect(id: "direction", in: selection)
-                        }
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(label).accessibilityValue("已选 \(count) 项")
-                .accessibilityAddTraits(active ? .isSelected : [])
-                .help(flow.subtitle + (flow == .upload ? "  ⌘1" : "  ⌘2"))
+            choice(.upload, count: up)
+            choice(.download, count: down)
+        }
+        .padding(3).background(.primary.opacity(0.068), in: Capsule())
+        .animation(reduceMotion ? nil : .snappy(duration: 0.19, extraBounce: 0), value: direction)
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+    }
+
+    private func choice(_ flow: Direction, count: Int) -> some View {
+        let active = flow == direction
+        return Button { direction = flow } label: {
+            HStack(spacing: 5) {
+                Image(systemName: flow == .upload ? "arrow.up" : "arrow.down")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(verbatim: flow.scopeLabel).font(.system(size: 12, weight: active ? .semibold : .regular))
+                Text("\(count)").font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(active ? Color.accentColor : .secondary)
             }
-        }.padding(3).background(.primary.opacity(0.068), in: Capsule())
-            .animation(reduceMotion ? nil : .snappy(duration: 0.19, extraBounce: 0), value: direction)
-            .fixedSize()
+            .frame(minWidth: 106, minHeight: 24)
+            .padding(.horizontal, 4)
+            .foregroundStyle(active ? .primary : .secondary)
+            .background {
+                if active {
+                    Capsule().fill(Color(nsColor: .controlBackgroundColor))
+                        .shadow(color: .black.opacity(0.12), radius: 1.6, y: 0.7)
+                        .matchedGeometryEffect(id: "direction", in: selection)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("scope.direction." + flow.rawValue)
+        .accessibilityLabel(Text(verbatim: flow.scopeLabel))
+        .accessibilityValue("已选 \(count) 项")
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .help(flow.subtitle + (flow == .upload ? "  ⌘1" : "  ⌘2"))
     }
 }
 

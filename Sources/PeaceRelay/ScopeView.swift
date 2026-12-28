@@ -163,11 +163,16 @@ private struct NoResults: View {
                     }
                 }
             }
-        } else if model.scanning && model.scopeTab == "软件清单" {
+        } else if !model.browsingCloud && model.scanning && model.scopeTab == "软件清单" {
             ContentUnavailableView("正在读取本机软件", systemImage: "shippingbox")
         } else if !model.browsingCloud && model.scopeTab == "软件清单" {
-            ContentUnavailableView("尚无软件清单", systemImage: "shippingbox",
-                description: Text("点击右上角「预览本机软件」，读取已安装的软件和插件。"))
+            if model.lastScan != nil || !model.scanIssue.isEmpty {
+                ContentUnavailableView("暂未找到可列出的软件", systemImage: "shippingbox",
+                    description: Text("可点击「刷新本机软件」重新检查应用、Homebrew 和插件。"))
+            } else {
+                ContentUnavailableView("尚无软件清单", systemImage: "shippingbox",
+                    description: Text("点击右上角「预览本机软件」，读取已安装的软件和插件。"))
+            }
         } else {
             ContentUnavailableView(model.browsingCloud ? "云端暂无可下载项目" : "本机暂无可用项目",
                                    systemImage: "tray")
@@ -181,9 +186,9 @@ private struct ScopeFooter: View {
         if !model.scanIssue.isEmpty && model.scopeTab == "软件清单" && !model.browsingCloud {
             return model.scanIssue + "请刷新重试。"
         }
-        if model.dirty { return "尚未保存。保存只更新这台 Mac 上的范围。" }
+        if let draft = model.draftDescription { return draft + "。保存只更新这台 Mac 上的范围。" }
         if model.direction == .download && !model.browsingCloud { return "暂按本机目录选择，连接云端快照后可查看远端项目。" }
-        if !model.banner.isEmpty { return model.banner }
+        if !model.banner.isEmpty && (model.report == nil || model.badgeReport != nil) { return model.banner }
         if model.scopeTab == "软件清单" && !model.browsingCloud && model.lastScan == nil && !model.scanning {
             return "预览本机软件可查看版本、Homebrew 和插件。"
         }

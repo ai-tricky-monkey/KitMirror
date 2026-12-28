@@ -3,6 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 app="$PWD/dist/PeaceRelay.app"
 test -d "$app"
+version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = PeaceRelay
+test "$("$app/Contents/Resources/script/peacerelay" --version)" = "PeaceRelay $version"
 tmp="$(mktemp -d)"
 python3 - <<'PY'
 from pathlib import Path

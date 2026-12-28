@@ -19,6 +19,8 @@ struct ScopeCatalog {
     let cloud: Set<String>
     let known: Set<String>
     let remotePackages: Set<String>
+    let savedUploads: Set<String>
+    let savedDownloads: Set<String>
 
     init(_ snapshot: Snapshot) {
         let items = snapshot.catalog.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -28,6 +30,8 @@ struct ScopeCatalog {
         cloud = Set(snapshot.remote_files)
         known = Set(snapshot.known)
         remotePackages = Set(snapshot.remote_software)
+        savedUploads = Set(snapshot.upload)
+        savedDownloads = Set(snapshot.download)
     }
 
     static let apps = Set(["claude", "codex", "gemini", "peaceclaude"])

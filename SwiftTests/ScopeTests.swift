@@ -121,6 +121,61 @@ final class ScopeTests: XCTestCase {
         XCTAssertEqual(GitHubSetup.suggested(in: vaults, owner: "some"), "")
     }
 
+    @MainActor func testDirectionChangeShowsOnlyItsOwnVerification() async {
+        let m = makeModel()
+        XCTAssertEqual(Direction.upload.scopeLabel, "上传到云端")
+        XCTAssertEqual(Direction.download.scopeLabel, "下载到本机")
+        m.report = Verification(direction: .upload, revision: "example", checks: [],
+                                applications: [], discrepancies: [], complete: true)
+        m.banner = "上传并核验完成"
+        XCTAssertEqual(m.badgeReport?.direction, .upload)
+        m.direction = .download
+        XCTAssertNil(m.badgeReport)
+        XCTAssertTrue(m.banner.isEmpty)
+        m.section = "核验结果"
+        XCTAssertEqual(m.badgeReport?.direction, .upload)
+        m.banner = "上传并核验完成"
+        m.openRange(.download, tab: "软件清单")
+        XCTAssertTrue(m.banner.isEmpty)
+        XCTAssertNil(m.badgeReport)
+        m.direction = .upload
+        XCTAssertEqual(m.badgeReport?.revision, "example")
+        m.choose(["skill:mz-2"], add: true)
+        XCTAssertNil(m.badgeReport)
+    }
+
+    func testNewlyPairedAndDownloadOnlyMacStartOnCloudSnapshot() {
+        var s = Snapshot()
+        XCTAssertEqual(s.initialDirection, .upload)
+        s.configured = true
+        XCTAssertEqual(s.initialDirection, .upload)
+        s.last = "example"
+        XCTAssertEqual(s.initialDirection, .download)
+        s.owner = true
+        XCTAssertEqual(s.initialDirection, .upload)
+        s.download = ["skill:demo"]
+        XCTAssertEqual(s.initialDirection, .download)
+        s.upload = ["codex"]
+        XCTAssertEqual(s.initialDirection, .upload)
+        s.owner = false
+        XCTAssertEqual(s.initialDirection, .upload)
+    }
+
+    @MainActor func testDraftExplainsWhichDirectionHasChanges() async {
+        let m = makeModel()
+        XCTAssertNil(m.draftDescription)
+        m.choose(["skill:mz-2"], add: true)
+        m.direction = .download
+        XCTAssertEqual(m.draftDescription, "上传范围尚未保存")
+        m.choose(["skill:other"], add: true)
+        XCTAssertEqual(m.draftDescription, "上传和下载范围尚未保存")
+        m.direction = .upload
+        m.choose(["skill:mz-2"], add: false)
+        XCTAssertEqual(m.draftDescription, "下载范围尚未保存")
+        m.restoreSelections()
+        XCTAssertFalse(m.dirty)
+    }
+
     @MainActor func testSearchWorkWithTwoThousandSkills() async {
         let m = makeModel()
         var s = Snapshot()

@@ -54,9 +54,9 @@ let mintInk = Color(nsColor: .systemGreen)
                     .keyboardShortcut("s")
                     .disabled(!model.dirty || !model.canEditScope)
                 Divider()
-                Button("上传到云端") { model.openRange(.upload, tab: model.scopeTab) }
+                Button(Direction.upload.scopeLabel) { model.openRange(.upload, tab: model.scopeTab) }
                     .keyboardShortcut("1").disabled(model.localFiles != nil || model.review != nil)
-                Button("下载到本机") { model.openRange(.download, tab: model.scopeTab) }
+                Button(Direction.download.scopeLabel) { model.openRange(.download, tab: model.scopeTab) }
                     .keyboardShortcut("2").disabled(model.localFiles != nil || model.review != nil)
                 Divider()
                 Button("预览下载") { model.prepare(.download) }

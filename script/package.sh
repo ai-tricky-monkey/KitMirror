@@ -40,8 +40,8 @@ cat > "$out/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>PeaceRelay</string>
 <key>CFBundleExecutable</key><string>PeaceRelay</string>
 <key>CFBundleIconFile</key><string>Icon</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>0.3.1</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSHighResolutionCapable</key><true/>

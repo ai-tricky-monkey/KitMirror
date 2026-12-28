@@ -73,6 +73,10 @@ struct Snapshot: Codable {
     var interval = 0
     var last = ""
     var share_events = false
+    var initialDirection: Direction {
+        guard configured, !last.isEmpty, upload.isEmpty else { return .upload }
+        return !owner || !download.isEmpty ? .download : .upload
+    }
     var conflicts: [Change] { pending.filter(\.needsChoice) }
     var outgoing: [Change] { pending.filter { ["upload","removed_local"].contains($0.state) } }
 }
@@ -143,7 +147,9 @@ enum Command {
     @Published var packages: [String: [String]] = [:]
     @Published var uploads: Set<String> = []
     @Published var downloads: Set<String> = []
-    @Published var direction = Direction.upload
+    @Published var direction = Direction.upload {
+        didSet { if direction != oldValue && !banner.isEmpty { banner = "" } }
+    }
     @Published var scopeTab = "应用"
     private(set) var localPackages = Set<String>()
     @Published var inventory: [String:[String]] = [:] {
@@ -170,7 +176,9 @@ enum Command {
         get { direction == .upload ? uploads : downloads }
         set { if direction == .upload { uploads = newValue } else { downloads = newValue } }
     }
-    @Published var section = "概览"
+    @Published var section = "概览" {
+        didSet { if section != oldValue && !banner.isEmpty { banner = "" } }
+    }
     @Published var busy = false
     @Published var error = ""
     @Published var banner = ""
@@ -183,7 +191,22 @@ enum Command {
     private var lastNotice = ""
     private var ticking: Timer?
     private var autoIncluded: [Direction:Set<String>] = [:]
-    var dirty: Bool { uploads != Set(snapshot.upload) || downloads != Set(snapshot.download) }
+    var draftDescription: String? {
+        switch (uploads != catalog.savedUploads, downloads != catalog.savedDownloads) {
+        case (true, true): return "上传和下载范围尚未保存"
+        case (true, false): return "上传范围尚未保存"
+        case (false, true): return "下载范围尚未保存"
+        case (false, false): return nil
+        }
+    }
+    var dirty: Bool { draftDescription != nil }
+
+    // Keep the last report available on the results page. On a scope page,
+    // only a report for that direction can describe the selected files.
+    var badgeReport: Verification? {
+        guard !dirty, let report, section != "同步范围" || report.direction == direction else { return nil }
+        return report
+    }
     var canEditScope: Bool { loaded && !busy && !loggingIn && localFiles == nil && review == nil }
 
     func changeGroup(_ key: String, active: Bool) {
@@ -258,8 +281,8 @@ enum Command {
 
     func restoreSelections() {
         autoIncluded = [:]
-        uploads = Set(snapshot.upload)
-        downloads = Set(snapshot.download)
+        uploads = catalog.savedUploads
+        downloads = catalog.savedDownloads
         banner = ""
     }
 
@@ -416,6 +439,9 @@ enum Command {
                     snapshot = try decoder.decode(Snapshot.self, from: latest)
                 } else {
                     snapshot = try decoder.decode(Snapshot.self, from: data)
+                    if !loaded && first == "status" && section == "概览" {
+                        direction = snapshot.initialDirection
+                    }
                     if !loaded || ["scope", "select", "resolve", "init"].contains(first) { restoreSelections() }
                     if first == "pull" { lastCheck = Date() }
                     if !snapshot.conflicts.isEmpty { notify("有 \(snapshot.conflicts.count) 项冲突待你处理。") }
