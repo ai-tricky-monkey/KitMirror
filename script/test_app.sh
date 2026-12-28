@@ -93,9 +93,11 @@ for name in preview scope software scanning appearance appearance-dark theme-sca
     fi
     exit 1
   fi
+  # sips can return a successful status with "<nil>" dimensions on
+  # bad input. Check the numeric values rather than comparing strings.
   sips -g pixelWidth -g pixelHeight "$shot" | awk '
-    /pixelWidth:/ {w=$2}
-    /pixelHeight:/ {h=$2}
+    /pixelWidth:/ {w=$2+0}
+    /pixelHeight:/ {h=$2+0}
     END {if (!(w>=400 && h>=300)) exit 1}' || { echo "Unreadable or undersized $name image" >&2; exit 1; }
   cp "$shot" "dist/$name.png"
 done
