@@ -31,10 +31,21 @@ private struct TransferSummary: View {
                 Text("核对 \(applications.count) 项软件版本")
             }
         }
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { fileCounts; appCounts }
-            VStack(alignment: .leading, spacing: 7) { fileCounts; appCounts }
-        }.font(.callout.weight(.medium).monospacedDigit()).fixedSize(horizontal: false, vertical: true)
+        // The preview sheet has a fixed width. Let its text wrap naturally
+        // without asking the sheet to size competing layouts during presentation.
+        let inline = HStack(spacing: 14) { fileCounts; appCounts }
+        Group {
+            if preview {
+                inline
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    inline
+                    VStack(alignment: .leading, spacing: 7) { fileCounts; appCounts }
+                }
+            }
+        }
+        .font(.callout.weight(.medium).monospacedDigit())
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -167,33 +178,38 @@ struct ReviewSheet: View {
                 Label("所选配置有缺失，展开下方项目查看。仅同步可用内容，核验将保留提示。", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(warningInk).fixedSize(horizontal: false, vertical: true)
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 9) {
-                    if !review.applications.isEmpty {
-                        Text("软件与版本").font(.headline)
+            List {
+                if !review.applications.isEmpty {
+                    Section("软件与版本") {
                         ForEach(review.applications) { item in
                             VersionRow(item: item, direction: model.reviewDirection, offerInstall: false)
-                            Divider()
                         }
                     }
-                    Text("配置和 Skill").font(.headline).padding(.top, 4)
+                }
+                Section("配置和 Skill") {
                     ForEach(review.checks) { check in
                         CheckRow(check: check, isPreview: true, direction: model.reviewDirection)
-                        Divider()
                     }
-                    Text("本次变更").font(.headline).padding(.top, 4)
+                }
+                Section("本次变更") {
                     if review.rows.isEmpty {
                         Text(up ? "仅软件版本或账号核对摘要发生变化。" : "没有待写入的文件。仍可核验本机安装和登录状态。")
                     }
                     ForEach(review.rows) { row in
-                        HStack {
+                        HStack(alignment: .firstTextBaseline) {
                             Text(row.title).foregroundStyle(row.state == "removed_local" ? warningInk : style.accent)
-                            Text(readablePath(row.path)).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                                .fixedSize()
+                            Text(readablePath(row.path)).font(.system(.callout, design: .monospaced))
+                                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                }.padding(16)
-            }.defaultScrollAnchor(.top)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+            .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, 34)
+            .scrollContentBackground(.hidden)
+            .background(Color(nsColor: .controlBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
             Text(up ? "只上传加密快照。预览后范围、设备或内容变化时将停止上传。"
                  : "先备份，再写入无冲突配置。软件安装和登录需单独确认，完成后会逐项核验。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
