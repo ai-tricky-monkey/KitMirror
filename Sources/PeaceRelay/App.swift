@@ -14,6 +14,12 @@ let warningInk = statusInk(light: (0.63, 0.31, 0.04), dark: (1, 0.72, 0.37))
 @MainActor final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     weak var model: Model?
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if CommandLine.arguments.contains("--peacerelay-smoke") {
+            FileHandle.standardError.write(Data("[PeaceRelay UI] AppKit ready\n".utf8))
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model, model.dirty || model.stage != nil || model.savingScope else { return .terminateNow }
         if model.savingScope {

@@ -12,6 +12,7 @@ private struct SmokeTransfer: Decodable {
 @MainActor enum PreviewChecks {
     static func run(_ model: Model, theme: AppearancePreferences, openSettings: OpenSettingsAction) {
         Task {
+            notice("Main view appeared")
             guard let home = ProcessInfo.processInfo.environment["HOME"],
                   home == ProcessInfo.processInfo.environment["PEACERELAY_UI_FIXTURE"],
                   isDisposableHome(home),
@@ -21,7 +22,11 @@ private struct SmokeTransfer: Decodable {
                   demo.original.remote == demo.state.remote, demo.original.interval == 0,
                   demo.uploaded.complete, !demo.result.complete else { exit(5) }
 
-            await waitUntil { model.loaded && !model.busy && NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) }
+            notice("Isolated fixture decoded")
+            await waitUntil(timeout: 30) { model.loaded || (!model.error.isEmpty && !model.busy) }
+            guard model.loaded && model.error.isEmpty else { exit(29) }
+            notice("Local scope loaded")
+            await waitUntil { NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) }
             guard !model.snapshot.configured, model.snapshot.catalog.contains(where: { $0.id == "skill:demo" }),
                   let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
                   let view = window.contentView else { exit(3) }
@@ -239,11 +244,17 @@ private struct SmokeTransfer: Decodable {
         model.lastScan = Date()
     }
 
-    private static func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<140 {
+    private static func notice(_ message: String) {
+        // Log only fixed stage names, never fixture contents, user paths or errors.
+        FileHandle.standardError.write(Data("[PeaceRelay UI] \(message)\n".utf8))
+    }
+
+    private static func waitUntil(timeout: Int = 14, line: Int = #line, _ condition: () -> Bool) async {
+        for _ in 0..<(timeout * 10) {
             if condition() { return }
             try? await Task.sleep(for: .milliseconds(100))
         }
+        notice("Timed out at PreviewChecks.swift line \(line)")
         exit(7)
     }
 
@@ -259,7 +270,12 @@ private struct SmokeTransfer: Decodable {
         let url = URL(fileURLWithPath: home).appendingPathComponent("PeaceRelay-" + name + ".png")
         do {
             guard let png = rep.representation(using: .png, properties: [:]) else { exit(4) }
-            try png.write(to: url, options: .withoutOverwriting)
+            // Publish the finished image in one rename. The test driver may
+            // read it on another thread while a slow runner is encoding it.
+            let pending = url.appendingPathExtension("pending")
+            try png.write(to: pending, options: .withoutOverwriting)
+            try FileManager.default.moveItem(at: pending, to: url)
+            notice("Captured \(name)")
         } catch { exit(4) }
     }
 }

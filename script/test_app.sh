@@ -10,7 +10,7 @@ test "$("$app/Contents/Resources/script/peacerelay" --version)" = "PeaceRelay $v
 # overridden TMPDIR. The signed fixture runner accepts only this same root.
 native_tmp="$(getconf DARWIN_USER_TEMP_DIR)"
 test -n "$native_tmp" && test -d "$native_tmp" || exit 1
-tmp="$(mktemp -d "$native_tmp/peacerelay-ui.XXXXXXXX")"
+tmp="$(mktemp -d "${native_tmp%/}/peacerelay-ui.XXXXXXXX")"
 python3 - <<'PY'
 from pathlib import Path
 from zipfile import ZipFile
@@ -61,18 +61,46 @@ fi
 grep -q 'local edit' "$tmp/.codex/skills/peacerelay/SKILL.md"
 echo "Preparing isolated two-device verification and download review"
 PYTHONPATH="$app/Contents/Resources" python3 -B tests/ui_fixture.py "$tmp/PeaceRelay-demo.json"
+# Launch the packaged executable as our own child. LaunchServices may
+# report a successful open before a hosted Mac has shown the window and
+# does not propagate the app's assertion failure to the calling shell.
 echo "Launching signed bundle for UI checks"
-open -n -W --env "TMPDIR=$native_tmp" --env "HOME=$tmp" --env "PEACERELAY_UI_FIXTURE=$tmp" "$app" --args --peacerelay-smoke &
+TMPDIR="$native_tmp" HOME="$tmp" CODEX_HOME="$tmp/.codex" PEACERELAY_UI_FIXTURE="$tmp" \
+  "$tmp/release/PeaceRelay/PeaceRelay.app/Contents/MacOS/PeaceRelay" --peacerelay-smoke &
 launch=$!
+stop_fixture() {
+  if [[ -n "$launch" ]] && kill -0 "$launch" 2>/dev/null; then
+    kill -TERM "$launch" 2>/dev/null || true
+  fi
+}
+trap stop_fixture EXIT
+trap 'exit 1' HUP INT TERM
 for name in preview scope software scanning appearance appearance-dark theme-scanning inspector long-list skills compact empty dark overview-dark setup new-repository repository joining upload verification connected download dismissed; do
-  for attempt in {1..20}; do
-    if [[ -s "$tmp/PeaceRelay-$name.png" ]] || ! kill -0 "$launch" 2>/dev/null; then break; fi
+  shot="$tmp/PeaceRelay-$name.png"
+  echo "Checking $name view"
+  for attempt in {1..45}; do
+    if [[ -s "$shot" ]] || ! kill -0 "$launch" 2>/dev/null; then break; fi
     sleep 1
   done
-  echo "Checking $name view"
-  test -s "$tmp/PeaceRelay-$name.png"
-  cp "$tmp/PeaceRelay-$name.png" "dist/$name.png"
+  if [[ ! -s "$shot" ]]; then
+    if kill -0 "$launch" 2>/dev/null; then
+      echo "UI test timeout waiting for $name" >&2
+    else
+      result=0
+      wait "$launch" || result=$?
+      launch=""
+      echo "UI test exited with status $result before $name" >&2
+    fi
+    exit 1
+  fi
+  sips -g pixelWidth -g pixelHeight "$shot" | awk '
+    /pixelWidth:/ {w=$2}
+    /pixelHeight:/ {h=$2}
+    END {if (!(w>=400 && h>=300)) exit 1}' || { echo "Unreadable or undersized $name image" >&2; exit 1; }
+  cp "$shot" "dist/$name.png"
 done
 echo "Waiting for preview dismissal and application shutdown"
 wait "$launch"
+launch=""
+trap - EXIT
 sips -g pixelWidth -g pixelHeight dist/preview.png
