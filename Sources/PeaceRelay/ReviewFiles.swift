@@ -77,7 +77,6 @@ struct ReviewFiles: View {
     @Environment(Model.self) private var model
     @StateObject private var reader = FileReader()
     @State private var search = ""
-    @State private var findRequest = 0
     let files: LocalFiles
 
     private var matches: [String] {
@@ -117,7 +116,7 @@ struct ReviewFiles: View {
                 HSplitView {
                     VStack(spacing: 0) {
                         if reader.paths.count > 1 {
-                            SearchField(text: $search, placeholder: "筛选文件路径", focusRequest: findRequest)
+                            SearchField(text: $search, placeholder: "筛选文件路径", focusRequest: model.previewFindRequest)
                                 .frame(height: 30).padding(10)
                         }
                         pathList
@@ -135,7 +134,6 @@ struct ReviewFiles: View {
         .onChange(of: reader.selected) { _, path in
             reader.select(path.flatMap { readable($0) ? $0 : nil })
         }
-        .onChange(of: model.findRequest) { _, _ in findRequest += 1 }
         .onChange(of: search) { _, _ in
             let found = matches
             if let current = reader.selected, found.contains(current) { return }
@@ -187,7 +185,7 @@ struct ReviewFiles: View {
                         Text(verbatim: file.content).font(.system(.callout, design: .monospaced))
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }.id(name)
-                    if file.truncated { Text("仅显示前 48,000 个字符").foregroundStyle(.orange) }
+                    if file.truncated { Text("仅显示前 48,000 个字符").foregroundStyle(warningInk) }
                 }.padding(16)
             } else if !reader.error.isEmpty {
                 ContentUnavailableView {

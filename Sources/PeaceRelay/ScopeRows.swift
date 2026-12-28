@@ -91,8 +91,16 @@ private struct GroupRow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 13) {
-                Toggle(sources: groupBindings, isOn: \.self) {
+            HStack(spacing: 11) {
+                Toggle(sources: groupBindings, isOn: \.self) { Text(item.title) }
+                    .toggleStyle(.checkbox).labelsHidden()
+                    .accessibilityLabel("同步 " + item.title)
+                    .accessibilityValue(partial ? "部分已选" : checked ? "已选" : "未选")
+                    .accessibilityHint(Text(caption))
+                    .disabled(!model.canEditScope)
+                // The checkbox remains centered beside a two-line caption.
+                // The entire label is also clickable, with a single VoiceOver target.
+                Button { model.changeGroup(key, active: !full) } label: {
                     HStack(spacing: 10) {
                         GroupIcon(item: item)
                         if simple {
@@ -109,7 +117,7 @@ private struct GroupRow: View {
                                         Text("部分已选").font(.caption).foregroundStyle(.tint)
                                     }
                                     if sensitive {
-                                        Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.orange)
+                                        Image(systemName: "lock.fill").font(.caption2).foregroundStyle(warningInk)
                                             .accessibilityLabel("敏感配置")
                                     }
                                 }
@@ -119,12 +127,9 @@ private struct GroupRow: View {
                             Spacer(minLength: 0)
                         }
                     }
-                    .padding(.leading, 6)
                     .frame(minHeight: simple ? style.density.rowHeight : style.density.groupHeight)
                     .contentShape(Rectangle())
-                }.toggleStyle(.checkbox)
-                    .accessibilityLabel("同步 " + item.title)
-                    .accessibilityValue(partial ? "部分已选" : checked ? "已选" : "未选")
+                }.buttonStyle(.plain).focusable(false).accessibilityHidden(true)
                     .disabled(!model.canEditScope)
                 if !files.isEmpty {
                     Button {
@@ -177,19 +182,31 @@ private struct FileRow: View {
 
     var body: some View {
         HStack(spacing: 9) {
+            let enabled = model.canEditScope && (available || chosen)
             Toggle(isOn: Binding(get: { chosen }, set: { model.changeFile(name, in: key, active: $0) })) {
-                Text(verbatim: name).font(.system(.callout, design: .monospaced)).lineLimit(2)
-                    .truncationMode(.middle).help(name)
+                Text(verbatim: name)
             }
-            .toggleStyle(.checkbox).disabled(!model.canEditScope || (!available && !chosen))
-            Spacer(minLength: 4)
+            .toggleStyle(.checkbox).labelsHidden().disabled(!enabled)
+            .accessibilityLabel(Text(verbatim: name))
+            // Disabled native checkboxes dim their entire label. Keep an unavailable
+            // path legible, and make the space up to the preview action clickable.
+            let path = Text(verbatim: name).font(.system(.callout, design: .monospaced)).lineLimit(2)
+                .truncationMode(.middle).foregroundStyle(available ? Color.primary : .secondary)
+                .frame(maxWidth: .infinity, minHeight: style.density == .regular ? 32 : 26, alignment: .leading)
+                .contentShape(Rectangle()).help(name).accessibilityHidden(true)
+            if enabled {
+                Button { model.changeFile(name, in: key, active: !chosen) } label: { path }
+                    .buttonStyle(.plain).focusable(false).accessibilityHidden(true)
+            } else {
+                path
+            }
             if !available {
                 Text(model.browsingCloud ? "云端缺失" : "本机缺失").foregroundStyle(.secondary)
             } else if sensitive {
                 Label("仅路径", systemImage: "lock").foregroundStyle(.secondary)
             } else {
                 Button("查看内容") { model.inspect([], path: name) }
-                    .buttonStyle(.link).disabled(model.busy || model.loggingIn)
+                    .buttonStyle(RelayLinkStyle()).disabled(model.busy || model.loggingIn)
             }
         }.font(.callout).frame(minHeight: style.density == .regular ? 32 : 26)
     }
@@ -213,7 +230,7 @@ private struct FileRow: View {
     }
 }
 
-private struct GroupIcon: View {
+struct GroupIcon: View {
     @Environment(Model.self) private var model
     @Environment(\.relay) private var style
     let item: Item

@@ -1,7 +1,15 @@
 import AppKit
 import SwiftUI
 
-let mintInk = Color(nsColor: .systemGreen)
+private func statusInk(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> Color {
+    Color(nsColor: NSColor(name: nil) { appearance in
+        let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        return NSColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1)
+    })
+}
+
+let mintInk = statusInk(light: (0.04, 0.46, 0.29), dark: (0.34, 0.85, 0.64))
+let warningInk = statusInk(light: (0.63, 0.31, 0.04), dark: (1, 0.72, 0.37))
 
 @MainActor final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     weak var model: Model?
@@ -59,9 +67,12 @@ let mintInk = Color(nsColor: .systemGreen)
         .commands {
             SidebarCommands()
             CommandMenu("同步") {
-                Button("搜索当前列表") { model.findRequest += 1 }
+                Button("搜索当前列表") {
+                    if model.localFiles != nil { model.previewFindRequest += 1 }
+                    else { model.findRequest += 1 }
+                }
                     .keyboardShortcut("f")
-                    .disabled((!["同步范围","软件管理"].contains(model.section) && model.localFiles == nil) || model.review != nil)
+                    .disabled((!["同步范围","软件管理"].contains(model.section) && model.localFiles == nil) || model.review != nil || model.localFiles?.path != nil)
                 Button("保存范围") { model.saveScope() }
                     .keyboardShortcut("s")
                     .disabled(!model.dirty || !model.canEditScope || model.busy)

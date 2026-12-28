@@ -168,6 +168,7 @@ enum Command {
     var filterKey: String { direction.rawValue + "/" + scopeTab }
     var scopeTitle: String { scopeTab == "应用" ? "应用配置" : scopeTab }
     var findRequest = 0
+    var previewFindRequest = 0
     var softwareSearch = ""
     var installedVersions: [String:String] = [:]
     var reviewDirection = Direction.upload
@@ -377,8 +378,14 @@ enum Command {
         section = "同步范围"
     }
 
+    func adjustReviewScope() {
+        guard review != nil else { return }
+        review = nil
+        openRange(reviewDirection, tab: scopeTab)
+    }
+
     func inspect(_ keys: [String], path: String? = nil) {
-        guard !busy, !loggingIn, localFiles == nil else { return }
+        guard !busy, !loggingIn, localFiles == nil, review == nil else { return }
         localFiles = LocalFiles(keys: keys, path: path, remote: browsingCloud)
     }
 

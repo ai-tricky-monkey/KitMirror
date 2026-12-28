@@ -47,3 +47,17 @@ struct RelayButtonStyle: ButtonStyle {
         }
     }
 }
+
+/// The platform's macOS link style uses the system link color even when
+/// this window has its own tint. Keep disabled actions visually distinct.
+struct RelayLinkStyle: ButtonStyle {
+    @Environment(\.relay) private var style
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(enabled ? style.accent : Color.secondary.opacity(0.62))
+            .opacity(configuration.isPressed ? 0.58 : 1)
+            .animation(configuration.isPressed ? nil : style.feedback, value: configuration.isPressed)
+            .padding(.vertical, 2).contentShape(Rectangle())
+    }
+}

@@ -40,10 +40,10 @@ struct Software: View {
                     .font(.headline)
                 Spacer()
                 Button("选择同步范围") { model.openRange(model.direction, tab: "软件清单") }
-                    .buttonStyle(.link)
+                    .buttonStyle(RelayLinkStyle())
             }
             if !model.scanIssue.isEmpty && model.liveInventory {
-                Text(model.scanIssue).font(.callout).foregroundStyle(.orange)
+                Text(model.scanIssue).font(.callout).foregroundStyle(warningInk)
             }
             if model.packages.isEmpty && (!model.liveInventory || model.installedVersions.isEmpty) {
                 ContentUnavailableView(model.scanning ? "正在读取本机软件" : "尚未载入清单", systemImage: "shippingbox",

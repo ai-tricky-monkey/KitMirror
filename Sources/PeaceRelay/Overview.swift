@@ -9,7 +9,7 @@ struct CloudBadge: View {
             let title = report.direction.title + (report.complete ? "已核验" : "待核对")
             Button { model.section = "核验结果" } label: {
                 Label(title, systemImage: report.complete ? "checkmark.icloud.fill" : "exclamationmark.icloud")
-                    .font(.callout.weight(.medium)).foregroundStyle(report.complete ? mintInk : Color.orange)
+                    .font(.callout.weight(.medium)).foregroundStyle(report.complete ? mintInk : warningInk)
             }.buttonStyle(.plain).help("上次核验的快照 " + report.revision)
         } else {
             let state = model.dirty ? "未保存" : "待核验"
@@ -83,8 +83,8 @@ struct Overview: View {
                         Label(state.interval == 0 ? "仅手动下载" : "应用运行时每 \(state.interval) 分钟下载",
                               systemImage: "clock").foregroundStyle(.secondary)
                         Spacer()
-                        Button("核验结果") { model.section = "核验结果" }.buttonStyle(.link)
-                        Button("管理设备") { model.section = "设备与设置" }.buttonStyle(.link)
+                        Button("核验结果") { model.section = "核验结果" }.buttonStyle(RelayLinkStyle())
+                        Button("管理设备") { model.section = "设备与设置" }.buttonStyle(RelayLinkStyle())
                     }.font(.callout)
                 } else {
                     Label("账号和 Shell 默认不选。可以在「设备与设置」配对另一台 Mac。", systemImage: "lock")
@@ -129,7 +129,7 @@ struct Overview: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if dirty { Text("未保存").foregroundStyle(.orange).font(.caption) }
+                if dirty { Text("未保存").foregroundStyle(warningInk).font(.caption) }
                 Text(count == 0 ? "选择范围" : "已选 \(count) 项").foregroundStyle(style.accent).monospacedDigit()
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }

@@ -112,7 +112,7 @@ struct GitHubSetup: View {
                 HStack(spacing: 14) {
                     Button("恢复上次登录") { model.run(["repositories", "--source", "app"]) }
                     cliButton
-                }.buttonStyle(.link).disabled(model.busy)
+                }.buttonStyle(RelayLinkStyle()).disabled(model.busy)
                 Text("使用独立的 GitHub CLI 配置目录。钥匙串不可用时，凭据可能保存在该目录。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -153,7 +153,7 @@ struct GitHubSetup: View {
                     }
                 }
                 if taken {
-                    Text("已有同名仓库，可以直接选择它。").font(.callout).foregroundStyle(.orange)
+                    Text("已有同名仓库，可以直接选择它。").font(.callout).foregroundStyle(warningInk)
                 }
                 Button("创建空私库") { askCreate = true }
                     .buttonStyle(.borderedProminent).disabled(name.isEmpty || taken)
@@ -190,7 +190,7 @@ struct GitHubSetup: View {
                               success: "设备已连接。保存范围后可预览传输。")
                 }.buttonStyle(.borderedProminent)
                     .disabled(!repos.contains(form.chosen) || (form.isJoining && form.owner.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || model.dirty)
-                if model.dirty { Text("请先回到「同步范围」保存或取消修改。").foregroundStyle(.orange) }
+                if model.dirty { Text("请先回到「同步范围」保存或取消修改。").foregroundStyle(warningInk) }
             }
         }
         .alert("新建 GitHub 私有仓库？", isPresented: $askCreate) {

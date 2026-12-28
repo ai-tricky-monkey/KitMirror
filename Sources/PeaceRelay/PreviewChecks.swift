@@ -14,6 +14,7 @@ private struct SmokeTransfer: Decodable {
         Task {
             guard let home = ProcessInfo.processInfo.environment["HOME"],
                   home == ProcessInfo.processInfo.environment["PEACERELAY_UI_FIXTURE"],
+                  isDisposableHome(home),
                   let data = try? Data(contentsOf: URL(fileURLWithPath: home).appendingPathComponent("PeaceRelay-demo.json")),
                   let demo = try? JSONDecoder().decode(SmokeTransfer.self, from: data),
                   demo.state.remote == "example/PeaceRelay-vault", demo.state.interval == 0,
@@ -44,7 +45,7 @@ private struct SmokeTransfer: Decodable {
             let key = model.filterKey
             let beforeTheme = model.preferences[key]
             openSettings()
-            func settingsWindow() -> NSWindow? {
+            @MainActor func settingsWindow() -> NSWindow? {
                 NSApp.windows.first { $0 !== window && $0.isVisible && $0.canBecomeMain && $0.contentView != nil }
             }
             await waitUntil { settingsWindow() != nil }
@@ -81,6 +82,7 @@ private struct SmokeTransfer: Decodable {
             model.localFiles = nil
             await waitUntil { window.sheets.isEmpty }
 
+            await exerciseEditing(model, view: view, home: home)
             model.openRange(.download, tab: "Skills")
             await capture(view, home, "skills")
             window.setContentSize(NSSize(width: 870, height: 600))
@@ -133,20 +135,88 @@ private struct SmokeTransfer: Decodable {
             model.openRange(.download, tab: "软件清单")
             window.setContentSize(NSSize(width: 870, height: 600))
             await capture(view, home, "connected")
-            window.setContentSize(NSSize(width: 1080, height: 740))
-            model.section = "核验结果"
+            // Open the review from the current scope, just like the toolbar.
+            // Keep the minimum-width window and its filter alive under the sheet.
+            let reviewKey = model.filterKey
+            let reviewFilter = model.preferences[reviewKey]
+            let reviewSelection = model.downloads
             model.reviewDirection = .download
             model.review = demo.plan
             await waitUntil { window.sheets.first?.isVisible == true }
             guard let sheet = window.sheets.first?.contentView else { exit(6) }
             await capture(sheet, home, "download")
-            model.review = nil
+            model.inspect(["claude"])
+            guard model.localFiles == nil, !model.canEditScope else { exit(27) }
+            model.adjustReviewScope()
             await waitUntil { window.sheets.isEmpty }
+            guard model.section == "同步范围", model.filterKey == reviewKey,
+                  model.preferences[reviewKey] == reviewFilter,
+                  model.downloads == reviewSelection, model.canEditScope else { exit(28) }
             await capture(view, home, "dismissed")
             theme.reset()
             window.setFrame(originalFrame, display: false)
             NSApp.terminate(nil)
         }
+    }
+
+    private static func isDisposableHome(_ path: String) -> Bool {
+        let home = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+        return home.lastPathComponent.hasPrefix("peacerelay-ui.") &&
+            home.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path
+    }
+
+    private static func exerciseEditing(_ model: Model, view: NSView, home: String) async {
+        model.openRange(.upload, tab: "Skills")
+        model.choose(["skill:demo"], add: true)
+        model.saveScope()
+        guard model.savingScope, model.canEditScope else { exit(20) }
+        model.choose(["skill:demo-format"], add: true)
+        await waitUntil { !model.busy }
+        guard model.error.isEmpty, model.catalog.savedUploads == ["skill:demo"],
+              model.uploads == ["skill:demo", "skill:demo-format"], model.dirty else { exit(21) }
+        model.restoreSelections()
+        model.choose(["skill:demo"], add: false)
+        model.saveScope()
+        await waitUntil { !model.busy }
+        guard model.error.isEmpty, !model.dirty, model.uploads.isEmpty else { exit(22) }
+        model.restoreSelections()
+
+        let saved = model.snapshot
+        var large = saved
+        large.catalog += (1...2000).map { number in
+            let name = "example-" + String(number)
+            return Item(id: "skill:" + name, title: name, count: 1)
+        }
+        model.snapshot = large
+        await waitUntil { searchField(in: view) != nil }
+        guard let field = searchField(in: view) else { exit(23) }
+        // Exercise the actual search-field coordinator and its binding in the
+        // signed app, including clear after an empty result.
+        for term in ["ex", "example-1", "not-in-the-catalog", "", "example-17"] {
+            field.stringValue = term
+            field.sendAction(field.action, to: field.target)
+            guard model.preferences[model.filterKey].search == term else { exit(24) }
+        }
+        let result = ScopeResults(model, filter: model.preferences[model.filterKey])
+        guard result.ids.count == 111 else { exit(25) }
+        model.choose(result.ids, add: true)
+        model.undoSelection()
+        model.redoSelection()
+        guard model.uploads.count == 111, model.downloads.isEmpty else { exit(26) }
+        await capture(view, home, "long-list")
+        model.restoreSelections()
+        model.snapshot = saved
+        model.preferences[model.filterKey].clear()
+    }
+
+    private static func searchField(in view: NSView) -> NSSearchField? {
+        if let field = view as? NSSearchField, !field.isHiddenOrHasHiddenAncestor,
+           field.placeholderString?.contains("Skill") == true { return field }
+        for child in view.subviews {
+            if let field = searchField(in: child) { return field }
+        }
+        return nil
     }
 
     private static func showSampleSoftware(_ model: Model) {

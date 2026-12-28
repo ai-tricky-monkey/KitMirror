@@ -29,6 +29,7 @@ struct SettingsView: View {
                     Toggle("核对 Claude Code 与 PeaceClaude 的账号", isOn: Binding(
                         get: { s.check_accounts },
                         set: { model.run(["account-check", $0 ? "on" : "off"]) }))
+                        .disabled(model.busy || model.loggingIn)
                     Text("开启后，上传预览将包含本仓库专用的账号核对摘要。不会复制登录会话。关闭后不再更新，历史快照仍保留旧摘要。")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -168,7 +169,7 @@ struct Inbox: View {
                     ForEach(rows) { row in
                         Panel {
                             Label(row.title, systemImage: row.needsChoice ? "exclamationmark.circle" : "doc.text")
-                                .foregroundStyle(row.needsChoice ? .orange : style.accent)
+                                .foregroundStyle(row.needsChoice ? warningInk : style.accent)
                             Text(readablePath(row.path)).font(.system(.callout, design: .monospaced))
                                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             if row.state == "conflict" {
@@ -224,10 +225,10 @@ struct ActivityView: View {
                     ForEach(Array(events.enumerated()), id: \.offset) { _, event in
                         HStack {
                             Image(systemName: event.event_failed == true ? "exclamationmark.circle" : "checkmark.circle.fill")
-                                .foregroundStyle(event.event_failed == true ? .orange : mintInk)
+                                .foregroundStyle(event.event_failed == true ? warningInk : mintInk)
                             Text(["pull":"拉取", "push":"推送", "pair":"配对", "revoke":"移除设备"][event.action] ?? "处理待办")
                             Text("\(event.count) 项").foregroundStyle(.secondary)
-                            if event.event_failed == true { Text("事件未上传").foregroundStyle(.orange) }
+                            if event.event_failed == true { Text("事件未上传").foregroundStyle(warningInk) }
                             Spacer()
                             Text(Date(timeIntervalSince1970: Double(event.time)).formatted()).font(.callout)
                         }

@@ -19,10 +19,10 @@ struct ScopeView: View {
                 if model.selection.contains("tools") && model.scopeTab == "软件清单" {
                     Button("已选择旧版整份清单 · 改为逐项选择") {
                         model.choose(["tools"], add: false)
-                    }.buttonStyle(.link).padding(8)
+                    }.buttonStyle(RelayLinkStyle()).padding(8)
                 }
                 if rows.ids.isEmpty {
-                    NoResults(filter: filter)
+                    NoResults(filter: filter).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScopeList(results: rows, position: preferences.position(for: key), filter: filter)
                         .id(key)
@@ -135,7 +135,7 @@ private struct ScopeListHeader: View {
             }
             .buttonStyle(RelayButtonStyle(highlight: true))
         }
-        .buttonStyle(.link)
+        .buttonStyle(RelayLinkStyle())
         .font(.callout).monospacedDigit()
         .padding(.horizontal, 16).frame(height: 37)
         .background(.primary.opacity(0.025))

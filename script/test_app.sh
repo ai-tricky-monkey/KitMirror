@@ -6,7 +6,11 @@ test -d "$app"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = PeaceRelay
 test "$("$app/Contents/Resources/script/peacerelay" --version)" = "PeaceRelay $version"
-tmp="$(mktemp -d)"
+# Foundation may use Darwin's per-user directory even if the shell has
+# overridden TMPDIR. The signed fixture runner accepts only this same root.
+native_tmp="$(getconf DARWIN_USER_TEMP_DIR)"
+test -n "$native_tmp" && test -d "$native_tmp" || exit 1
+tmp="$(mktemp -d "$native_tmp/peacerelay-ui.XXXXXXXX")"
 python3 - <<'PY'
 from pathlib import Path
 from zipfile import ZipFile
@@ -58,9 +62,9 @@ grep -q 'local edit' "$tmp/.codex/skills/peacerelay/SKILL.md"
 echo "Preparing isolated two-device verification and download review"
 PYTHONPATH="$app/Contents/Resources" python3 -B tests/ui_fixture.py "$tmp/PeaceRelay-demo.json"
 echo "Launching signed bundle for UI checks"
-open -n -W --env "HOME=$tmp" --env "PEACERELAY_UI_FIXTURE=$tmp" "$app" --args --peacerelay-smoke &
+open -n -W --env "TMPDIR=$native_tmp" --env "HOME=$tmp" --env "PEACERELAY_UI_FIXTURE=$tmp" "$app" --args --peacerelay-smoke &
 launch=$!
-for name in preview scope software scanning appearance appearance-dark theme-scanning inspector skills compact empty dark overview-dark setup new-repository repository joining upload verification connected download dismissed; do
+for name in preview scope software scanning appearance appearance-dark theme-scanning inspector long-list skills compact empty dark overview-dark setup new-repository repository joining upload verification connected download dismissed; do
   for attempt in {1..20}; do
     if [[ -s "$tmp/PeaceRelay-$name.png" ]] || ! kill -0 "$launch" 2>/dev/null; then break; fi
     sleep 1

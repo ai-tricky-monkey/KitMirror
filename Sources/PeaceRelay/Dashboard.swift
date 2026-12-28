@@ -81,20 +81,100 @@ struct Dashboard: View {
 private struct Sidebar: View {
     @Environment(Model.self) private var model
     @Environment(\.relay) private var style
-    private let sections = [("应用", "应用配置", "square.grid.2x2"),
-                            ("软件清单", "软件清单", "shippingbox"),
-                            ("Skills", "Skills", "puzzlepiece.extension"),
-                            ("Profiles", "Profiles", "person.crop.rectangle.stack")]
-    private var selected: Binding<String?> {
-        Binding {
-            model.section == "同步范围" ? model.scopeTab : model.section
-        } set: { page in
-            guard let page else { return }
-            if sections.contains(where: { $0.0 == page }) {
-                model.openRange(model.direction, tab: page)
-            } else {
-                model.section = page
+    @FocusState private var focused: Bool
+    @Namespace private var selection
+
+    private static let order = ["概览", "应用", "软件清单", "Skills", "Profiles",
+                                "消息中心", "活动记录", "核验结果", "软件管理", "设备与设置"]
+    private var current: String { model.section == "同步范围" ? model.scopeTab : model.section }
+
+    private func select(_ key: String) {
+        if ["应用","软件清单","Skills","Profiles"].contains(key) {
+            model.openRange(model.direction, tab: key)
+        } else {
+            model.section = key
+        }
+    }
+
+    private func move(_ direction: MoveCommandDirection) {
+        guard let index = Self.order.firstIndex(of: current) else { return }
+        if direction == .up && index > 0 { select(Self.order[index - 1]) }
+        if direction == .down && index + 1 < Self.order.count { select(Self.order[index + 1]) }
+    }
+
+    private func caption(_ name: String) -> some View {
+        Text(name).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            .padding(.leading, 10).padding(.top, 13).padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ key: String, _ symbol: String, count: Int = 0) -> some View {
+        let active = key == current
+        let title = key == "应用" ? "应用配置" : key
+        return Button {
+            focused = true
+            select(key)
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: symbol).font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(active ? style.accent : Color.secondary)
+                    .frame(width: 19)
+                Text(title).fontWeight(active ? .semibold : .regular).lineLimit(1)
+                Spacer(minLength: 2)
+                if count > 0 {
+                    Text("\(count)").font(.caption.weight(.medium)).monospacedDigit()
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(.primary.opacity(0.09), in: Capsule())
+                }
             }
+            .padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
+            .background {
+                if active {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(style.accent.opacity(style.increasedContrast ? 0.24 : 0.155))
+                        .overlay {
+                            if focused {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(style.accent.opacity(style.increasedContrast ? 0.95 : 0.43), lineWidth: 1)
+                            }
+                        }
+                        .matchedGeometryEffect(id: "current", in: selection)
+                }
+            }
+        }.buttonStyle(RelayButtonStyle(highlight: !active))
+            .focusable(false)
+            .accessibilityLabel(Text(title)).accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityValue(count == 0 ? "" : "\(count) 项待处理")
+            .id(key)
+    }
+
+    private var navigation: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    row("概览", "rectangle.grid.2x2")
+                    caption("同步范围")
+                    row("应用", "square.grid.2x2")
+                    row("软件清单", "shippingbox")
+                    row("Skills", "puzzlepiece.extension")
+                    row("Profiles", "person.crop.rectangle.stack")
+                    caption("管理")
+                    row("消息中心", "tray", count: model.snapshot.conflicts.count)
+                    row("活动记录", "clock.arrow.circlepath")
+                    row("核验结果", "checkmark.seal")
+                    row("软件管理", "shippingbox.and.arrow.backward")
+                    Divider().padding(.horizontal, 8).padding(.vertical, 7)
+                    row("设备与设置", "gearshape")
+                }
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .animation(style.movement, value: current)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .focusable().focusEffectDisabled().focused($focused)
+            .onMoveCommand(perform: move)
+            .onChange(of: current) { _, key in proxy.scrollTo(key) }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("侧栏")
         }
     }
 
@@ -105,26 +185,7 @@ private struct Sidebar: View {
                     .accessibilityHidden(true)
                 Text("PeaceRelay").font(.system(size: 16, weight: .semibold))
             }.padding(.leading, 14).padding(.top, 8).padding(.bottom, 9)
-            List(selection: selected) {
-                Label("概览", systemImage: "rectangle.grid.2x2").tag("概览")
-                Section("同步范围") {
-                    ForEach(sections, id: \.0) { key, label, icon in
-                        Label(label, systemImage: icon).tag(key)
-                    }
-                }
-                Section("管理") {
-                    Label("消息中心", systemImage: "tray").badge(model.snapshot.conflicts.count).tag("消息中心")
-                    Label("活动记录", systemImage: "clock.arrow.circlepath").tag("活动记录")
-                    Label("核验结果", systemImage: "checkmark.seal").tag("核验结果")
-                    Label("软件管理", systemImage: "shippingbox.and.arrow.backward").tag("软件管理")
-                }
-                Section {
-                    Label("设备与设置", systemImage: "gearshape").tag("设备与设置")
-                }
-            }
-            .listStyle(.sidebar)
-            .environment(\.defaultMinListRowHeight, 32)
-            .scrollContentBackground(.hidden)
+            navigation
             SettingsLink {
                 HStack(spacing: 9) {
                     Image(systemName: "circle.lefthalf.filled").foregroundStyle(style.accent).frame(width: 20)
@@ -146,7 +207,7 @@ private struct Sidebar: View {
                             .lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
             }
             .buttonStyle(RelayButtonStyle(highlight: true)).padding(.horizontal, 17).padding(.vertical, 14)
@@ -216,13 +277,13 @@ private struct StatusStrip: View {
         }
         if model.dirty && !model.savingScope && model.section != "同步范围" {
             Button("同步范围尚未保存，返回检查") { model.section = "同步范围" }
-                .buttonStyle(.link).padding(.top, 8)
+                .buttonStyle(RelayLinkStyle()).padding(.top, 8)
         }
         if !model.error.isEmpty || (!model.banner.isEmpty && model.section != "同步范围") {
             let warning = !model.error.isEmpty || model.report?.complete == false
             HStack(spacing: 8) {
                 Image(systemName: warning ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                    .foregroundStyle(warning ? Color.orange : mintInk)
+                    .foregroundStyle(warning ? warningInk : mintInk)
                 Text(model.error.isEmpty ? model.banner : model.error)
                     .font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 Spacer()
