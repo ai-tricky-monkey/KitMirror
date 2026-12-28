@@ -1,0 +1,4 @@
+#!/bin/bash
+# Keep the original checkout command available for existing scripts.
+set -euo pipefail
+exec "$(dirname "$0")/peacerelay" "$@"
