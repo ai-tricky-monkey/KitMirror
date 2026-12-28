@@ -15,14 +15,21 @@ let warningInk = statusInk(light: (0.63, 0.31, 0.04), dark: (1, 0.72, 0.37))
     weak var model: Model?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        if CommandLine.arguments.contains("--peacerelay-smoke") {
-            FileHandle.standardError.write(Data("[PeaceRelay UI] AppKit launching\n".utf8))
-        }
+        guard PreviewChecks.enabled else { return }
+        PreviewChecks.notice("AppKit launching")
+        // The test window is a second instance. It doesn't need to take
+        // ownership of the Dock tile or activate over the user's application.
+        NSApp.setActivationPolicy(.accessory)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if CommandLine.arguments.contains("--peacerelay-smoke") {
-            FileHandle.standardError.write(Data("[PeaceRelay UI] AppKit ready\n".utf8))
+        guard PreviewChecks.enabled else { return }
+        PreviewChecks.notice("AppKit ready")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            if self?.model == nil {
+                let visible = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }.count
+                PreviewChecks.notice("Waiting for main view. Visible windows \(visible)")
+            }
         }
     }
 
@@ -49,15 +56,13 @@ let warningInk = statusInk(light: (0.63, 0.31, 0.04), dark: (1, 0.72, 0.37))
     @NSApplicationDelegateAdaptor(ApplicationDelegate.self) private var delegate
     @State private var model = Model()
     @State private var appearance = AppearancePreferences(
-        defaults: CommandLine.arguments.contains("--peacerelay-smoke") ? nil : .standard
+        defaults: PreviewChecks.enabled ? nil : .standard
     )
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
     init() {
-        if CommandLine.arguments.contains("--peacerelay-smoke") {
-            FileHandle.standardError.write(Data("[PeaceRelay UI] SwiftUI app initialized\n".utf8))
-        }
+        if PreviewChecks.enabled { PreviewChecks.notice("SwiftUI app initialized") }
     }
 
     private var canPreview: Bool {
@@ -73,10 +78,11 @@ let warningInk = statusInk(light: (0.63, 0.31, 0.04), dark: (1, 0.72, 0.37))
                 .frame(minWidth: 870, minHeight: 600)
                 .onAppear {
                     delegate.model = model
-                    NSApp.setActivationPolicy(.regular)
-                    NSApp.activate(ignoringOtherApps: true)
-                    if CommandLine.arguments.contains("--peacerelay-smoke") {
+                    if PreviewChecks.enabled {
                         PreviewChecks.run(model, theme: appearance, openSettings: openSettings)
+                    } else {
+                        NSApp.setActivationPolicy(.regular)
+                        NSApp.activate(ignoringOtherApps: true)
                     }
                 }
         }

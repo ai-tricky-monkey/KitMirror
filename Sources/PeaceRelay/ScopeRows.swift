@@ -217,7 +217,7 @@ private struct FileRow: View {
     private var started = false
 
     func load() async {
-        guard !started, !CommandLine.arguments.contains("--peacerelay-smoke") else { return }
+        guard !started, !PreviewChecks.enabled else { return }
         started = true
         images = await Task.detached(priority: .utility) {
             let appIDs = ["claude":"com.anthropic.claudefordesktop", "codex":"com.openai.codex",

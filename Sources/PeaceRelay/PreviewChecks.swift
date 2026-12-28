@@ -10,9 +10,12 @@ private struct SmokeTransfer: Decodable {
 /// Only the packaged demo runner supplies this isolated home and fixture.
 /// No real login, repository selection or outgoing transfer is performed.
 @MainActor enum PreviewChecks {
+    static let enabled = CommandLine.arguments.contains("--peacerelay-smoke")
+
     static func run(_ model: Model, theme: AppearancePreferences, openSettings: OpenSettingsAction) {
+        notice("Main view appeared")
         Task {
-            notice("Main view appeared")
+            notice("Starting window checks")
             guard let home = ProcessInfo.processInfo.environment["HOME"],
                   home == ProcessInfo.processInfo.environment["PEACERELAY_UI_FIXTURE"],
                   isDisposableHome(home),
@@ -244,7 +247,7 @@ private struct SmokeTransfer: Decodable {
         model.lastScan = Date()
     }
 
-    private static func notice(_ message: String) {
+    static func notice(_ message: String) {
         // Log only fixed stage names, never fixture contents, user paths or errors.
         FileHandle.standardError.write(Data("[PeaceRelay UI] \(message)\n".utf8))
     }

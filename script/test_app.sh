@@ -92,10 +92,11 @@ for name in preview scope software scanning appearance appearance-dark theme-sca
          /usr/bin/sample "$launch" 1 10 -file "$tmp/fixture.sample" >/dev/null 2>&1; then
         awk '/Call graph:/ {inside=1; next}
              inside && /Thread_/ && ++threads>1 {exit}
-             inside && match($0, /(\[[[:alnum:]_.$: +()-]+\]|[[:alnum:]_.$:]+) \(in (AppKit|IconServices|SwiftUI|SwiftUICore|CoreFoundation|Foundation|PeaceRelay|LaunchServices|HIToolbox|WindowServer|SkyLight|Metal|libdispatch.dylib|libsystem_kernel.dylib)\)/) {
+             inside && match($0, /(\[[[:alnum:]_.$: +()-]+\]|[[:alnum:]_.$:]+)[[:space:]]+\(in (AppKit|IconServices|SwiftUI|SwiftUICore|CoreFoundation|Foundation|PeaceRelay|LaunchServices|HIToolbox|WindowServer|SkyLight|Metal|RenderBox|QuartzCore|libdispatch.dylib|libsystem_kernel.dylib)\)/) {
                  print "UI main thread: " substr($0,RSTART,RLENGTH)
                  if (++frames == 48) exit
-             }' "$tmp/fixture.sample" || true
+             }
+             END {if (!frames) print "UI sample has no matching frames"}' "$tmp/fixture.sample" || true
       fi
     else
       result=0
